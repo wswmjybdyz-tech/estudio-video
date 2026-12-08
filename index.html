@@ -1,0 +1,896 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gravar">
+<title>Gravar vídeo</title>
+<link rel="icon" href="icone.png">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root {
+    --fundo: #f6f5f3; --cartao: #ffffff; --texto: #1d1d1f; --suave: #6b6b70;
+    --borda: #e3e1dd; --destaque: #1f4e79; --ok: #1e7a46; --perigo: #b3261e; --alerta: #a65d00;
+    --aviso-fundo: #fff4d6; --gravando: #e5322d; --leitura: #ffd54a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fundo: #151517; --cartao: #1f1f22; --texto: #ececee; --suave: #a0a0a8;
+      --borda: #333338; --destaque: #7fb2e5; --ok: #5cc98a; --perigo: #f2867e; --alerta: #f0b25a;
+      --aviso-fundo: #3a3220;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--fundo); color: var(--texto);
+         font: 16px/1.5 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto;
+         padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 1.4rem; margin: 8px 0 16px; }
+  a { color: var(--destaque); }
+  .topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .aviso { background: var(--aviso-fundo); padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px;
+            padding: 16px; margin-bottom: 16px; }
+  .tema { font-weight: 600; font-size: 1.05rem; }
+  .meta { color: var(--suave); font-size: .85rem; margin: 4px 0 0; }
+  .dica { background: var(--fundo); border-radius: 10px; padding: 10px 12px; font-size: .9rem; margin-top: 12px; }
+  .dica b { display: block; font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .03em; }
+  .dica b.ok { display: inline; font-size: inherit; color: inherit; text-transform: none; letter-spacing: 0; }
+  textarea, input[type=text], select {
+    width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--borda);
+    background: var(--cartao); color: var(--texto); font: inherit; font-size: 16px; }
+  textarea { min-height: 260px; resize: vertical; }
+  label { display: block; font-size: .85rem; color: var(--suave); margin: 10px 0 4px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; color: var(--texto); font-size: .95rem; margin-top: 14px; }
+  label.check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+  input[type=range] { width: 100%; }
+  .linha { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .grade { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 0 14px; }
+  .grade .inteira { grid-column: 1 / -1; }
+  button { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--borda);
+           background: var(--cartao); color: var(--texto); font: inherit; cursor: pointer; }
+  button.principal { background: var(--destaque); border-color: var(--destaque); color: var(--fundo); }
+  button.grande { width: 100%; padding: 16px; font-size: 1.1rem; font-weight: 600; }
+  button.perigo { color: var(--perigo); }
+  button:disabled { opacity: .6; }
+  .erro { color: var(--perigo); font-size: .9rem; }
+  [hidden] { display: none !important; }
+
+  /* lista de blocos */
+  .bloco { padding: 12px 0; border-top: 1px solid var(--borda); }
+  .bloco:first-child { border-top: none; }
+  .bloco .cab { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .bloco .cab b { font-size: .95rem; }
+  .bloco .estado { font-size: .8rem; color: var(--suave); white-space: nowrap; }
+  .bloco .estado.ok { color: var(--ok); }
+  .bloco .trecho { margin: 4px 0 8px; font-size: .92rem; display: -webkit-box; -webkit-line-clamp: 2;
+                   -webkit-box-orient: vertical; overflow: hidden; }
+  .bloco .longo { color: var(--alerta); }
+  .tomadas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tomadas button { padding: 7px 10px; font-size: .85rem; }
+  .tomadas button.escolhida { border-color: var(--ok); color: var(--ok); font-weight: 600; }
+
+  /* ---------- estúdio (tela cheia) ---------- */
+  .estudio { position: fixed; inset: 0; background: #000; color: #fff; display: none;
+             overflow: hidden; touch-action: manipulation; z-index: 10; }
+  .estudio.aberto { display: block; }
+  .estudio video.camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .estudio video.espelho { transform: scaleX(-1); }
+
+  .prompter { position: absolute; left: 0; right: 0; top: 0;
+              height: calc(var(--altura-prompter, 40) * 1vh + env(safe-area-inset-top));
+              padding-top: env(safe-area-inset-top);
+              background: linear-gradient(rgba(0,0,0,.78) 0%, rgba(0,0,0,.62) 80%, rgba(0,0,0,0) 100%);
+              -webkit-mask-image: linear-gradient(transparent 0, #000 12%, #000 82%, transparent 100%);
+              mask-image: linear-gradient(transparent 0, #000 12%, #000 82%, transparent 100%); }
+  .prompter .rolo { position: relative; height: 100%; overflow-y: scroll; scrollbar-width: none; padding: 0 6vw; }
+  .prompter .rolo::-webkit-scrollbar { display: none; }
+  .prompter .texto { font-size: var(--fonte, 30px); line-height: 1.45; font-weight: 600;
+                     white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 1px 3px rgba(0,0,0,.7);
+                     padding: calc(var(--altura-prompter, 40) * .22vh) 0 calc(var(--altura-prompter, 40) * 1vh); }
+  .texto .p { transition: opacity .25s, color .25s; }
+  .texto .p.lida { opacity: .4; }
+  .texto .p.atual { color: var(--leitura); }
+  .marcador { position: absolute; left: 0; right: 0; pointer-events: none;
+              top: calc(var(--altura-prompter, 40) * .22vh + env(safe-area-inset-top)); }
+  .marcador::before, .marcador::after { content: ""; position: absolute; top: 0; border: 9px solid transparent; }
+  .marcador::before { left: 4px; border-left-color: var(--leitura); }
+  .marcador::after { right: 4px; border-right-color: var(--leitura); }
+  .selo { position: absolute; right: 12px; bottom: 8px; font-size: .8rem;
+          background: rgba(255,255,255,.18); padding: 2px 9px; border-radius: 999px; }
+  .selo.ouvindo::before { content: "●"; color: #5cdb8b; margin-right: 5px; }
+
+  .barra { position: absolute; left: 0; right: 0; display: flex; align-items: center;
+           justify-content: space-between; gap: 10px; padding: 12px 16px; }
+  .barra.baixo { bottom: 0; padding-bottom: calc(18px + env(safe-area-inset-bottom));
+                 background: linear-gradient(transparent, rgba(0,0,0,.55)); }
+  .barra.meio { bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .redondo { width: 46px; height: 46px; border-radius: 50%; border: none; padding: 0; flex: none;
+             background: rgba(0,0,0,.45); color: #fff; font-size: 1.1rem;
+             display: inline-flex; align-items: center; justify-content: center; }
+  .redondo:disabled { opacity: .3; }
+  .navbloco { display: flex; align-items: center; gap: 4px; background: rgba(0,0,0,.45);
+              border-radius: 999px; padding: 3px; }
+  .navbloco .redondo { width: 40px; height: 40px; background: transparent; }
+  .navbloco span { font-size: .9rem; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 92px; text-align: center; }
+  .grupo { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 104px; }
+  .grupo .botoes { display: flex; gap: 8px; }
+  .grupo small { font-size: .72rem; opacity: .85; }
+  .gravar { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; padding: 0; flex: none;
+            background: transparent; display: inline-flex; align-items: center; justify-content: center; }
+  .gravar span { width: 60px; height: 60px; border-radius: 50%; background: var(--gravando); transition: all .2s; }
+  .gravar.ativo span { width: 30px; height: 30px; border-radius: 6px; }
+  .tempo { position: absolute; left: 50%; transform: translateX(-50%);
+           bottom: calc(176px + env(safe-area-inset-bottom));
+           background: rgba(0,0,0,.5); padding: 3px 12px; border-radius: 999px;
+           font-variant-numeric: tabular-nums; font-size: .95rem; display: none; }
+  .tempo.ativo { display: block; }
+  .tempo.ativo::before { content: "●"; color: var(--gravando); margin-right: 6px; }
+  .contagem { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+              font-size: 34vw; font-weight: 700; text-shadow: 0 4px 30px rgba(0,0,0,.6); pointer-events: none; }
+  .contagem.ativo { display: flex; }
+  .msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%);
+         background: rgba(0,0,0,.72); border-radius: 14px; padding: 16px; text-align: center;
+         line-height: 1.5; display: none; }
+  .msg.ativo { display: block; }
+
+  /* ---------- assistir uma tomada ---------- */
+  .revisao { position: fixed; inset: 0; background: #000; color: #fff; z-index: 20; display: none;
+             flex-direction: column; padding-top: env(safe-area-inset-top); }
+  .revisao.aberto { display: flex; }
+  .revisao video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+  .revisao .acoes { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); display: grid;
+                    grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+  .revisao .acoes button { padding: 14px; font-size: 1rem; border: none; background: rgba(255,255,255,.16); color: #fff; }
+  .revisao .acoes .forte { grid-column: 1 / -1; background: #fff; color: #000; font-weight: 600; }
+  .revisao .acoes .excluir { color: #ff8a80; }
+  .revisao .info { text-align: center; font-size: .85rem; opacity: .8; padding: 10px 16px 0; }
+</style>
+</head>
+<body>
+<main id="preparar">
+  <div class="topo">
+    <h1>Gravar vídeo</h1>
+    <a href="/" id="link-painel" hidden>← Meus posts</a>
+  </div>
+
+  <div class="aviso" id="aviso-https" hidden>
+    A câmera só abre em endereço seguro (que começa com https://).
+  </div>
+
+  <div class="cartao">
+    <div class="tema">1. Roteiro</div>
+    <div class="meta">Deixe uma linha em branco entre os parágrafos. Cada parágrafo vira um bloco
+      de cerca de 10 segundos (umas 20 palavras), que você grava separado.</div>
+    <label for="roteiro">Texto para ler</label>
+    <textarea id="roteiro" placeholder="Primeiro parágrafo, uns 10 segundos de fala.&#10;&#10;Segundo parágrafo.&#10;&#10;Terceiro parágrafo."></textarea>
+    <div class="meta" id="estimativa"></div>
+
+    <div id="bloco-ia" hidden>
+      <label for="tema-ia">Ou peça um roteiro à IA (usa o seu perfil.md)</label>
+      <input type="text" id="tema-ia" placeholder="Ex.: o que Crime e Castigo me ensinou sobre culpa">
+      <div class="linha"><button id="btn-ia">Gerar roteiro com IA</button></div>
+      <p class="erro" id="erro-ia" hidden></p>
+      <div class="dica" id="dica-ia" hidden><b>Dica para gravar</b><span></span></div>
+    </div>
+  </div>
+
+  <div class="cartao">
+    <div class="tema">2. Como gravar</div>
+    <div class="grade">
+      <div class="inteira">
+        <label for="divisao">Gravação</label>
+        <select id="divisao">
+          <option value="blocos">Um parágrafo por vez</option>
+          <option value="tudo">Tudo de uma vez (para cortar depois)</option>
+        </select>
+      </div>
+      <div class="inteira">
+        <label for="modo">Como o texto anda</label>
+        <select id="modo">
+          <option value="voz">Segue a minha voz</option>
+          <option value="auto">Rola sozinho</option>
+        </select>
+        <p class="meta" id="sem-voz" hidden>Este navegador não reconhece voz. Use o Chrome (Android) ou o Safari (iPhone) atualizados.</p>
+        <label class="check" id="campo-parar"><input type="checkbox" id="parar">
+          <span>Parar a gravação sozinho quando eu falar a última palavra</span></label>
+      </div>
+      <div id="campo-velocidade">
+        <label for="velocidade">Velocidade: <b id="v-velocidade"></b></label>
+        <input type="range" id="velocidade" min="1" max="10" step="1">
+      </div>
+      <div>
+        <label for="fonte">Tamanho da letra: <b id="v-fonte"></b></label>
+        <input type="range" id="fonte" min="20" max="56" step="2">
+      </div>
+      <div>
+        <label for="altura">Altura do texto</label>
+        <select id="altura">
+          <option value="30">Pequena</option>
+          <option value="40">Média</option>
+          <option value="55">Grande</option>
+        </select>
+      </div>
+      <div>
+        <label for="contagem">Contagem antes</label>
+        <select id="contagem">
+          <option value="0">Sem contagem</option>
+          <option value="3">3 segundos</option>
+          <option value="5">5 segundos</option>
+        </select>
+      </div>
+    </div>
+    <div class="dica" id="dica-voz">
+      <b>Seguindo a sua voz</b>
+      A palavra que você vai falar fica amarela. O texto só anda quando você fala o que está escrito;
+      se parar ou falar outra coisa, ele espera. Se ele se perder, toque na palavra onde você está.
+      Precisa de internet.
+    </div>
+    <div class="dica" id="dica-auto" hidden>
+      <b>Rolando sozinho</b>
+      Toque no texto para pausar ou continuar. Arraste para voltar ou avançar.
+      Os botões − e + mudam a velocidade durante a gravação.
+    </div>
+  </div>
+
+  <button class="principal grande" id="btn-abrir">Abrir câmera</button>
+
+  <div class="cartao" id="cartao-blocos" style="margin-top:16px" hidden>
+    <div class="tema" id="titulo-blocos">3. Seus blocos</div>
+    <div class="meta" id="resumo-blocos"></div>
+    <div id="lista-blocos" style="margin-top:6px"></div>
+    <div class="linha" style="margin-top:14px">
+      <button class="principal" id="btn-baixar-todos">Baixar os escolhidos, em ordem</button>
+    </div>
+    <div class="dica" id="dica-juntar">
+      <b>Para juntar</b>
+      Os vídeos são baixados na ordem dos blocos. No Instagram, toque em <b class="ok">+</b> →
+      <b class="ok">Reel</b> e selecione os vídeos na mesma ordem (1, 2, 3…): ele junta tudo num vídeo só.
+      Os vídeos ficam só nesta tela até você fechar a página. Baixe antes de sair.
+    </div>
+  </div>
+</main>
+
+<section class="estudio" id="estudio" aria-label="Estúdio de gravação">
+  <video class="camera" id="camera" autoplay playsinline muted></video>
+
+  <div class="prompter" id="prompter">
+    <div class="rolo" id="rolo"><div class="texto" id="texto"></div></div>
+    <span class="selo" id="selo" hidden></span>
+  </div>
+  <div class="marcador"></div>
+
+  <div class="msg" id="msg"></div>
+  <div class="contagem" id="contagem-num"></div>
+  <div class="tempo" id="tempo">00:00</div>
+
+  <div class="barra meio">
+    <button class="redondo" id="btn-fechar" aria-label="Fechar câmera">✕</button>
+    <div class="navbloco" id="navbloco">
+      <button class="redondo" id="bloco-ant" aria-label="Bloco anterior">◀</button>
+      <span id="rotulo-bloco"></span>
+      <button class="redondo" id="bloco-prox" aria-label="Próximo bloco">▶</button>
+    </div>
+    <button class="redondo" id="btn-virar" aria-label="Trocar câmera">⟲</button>
+  </div>
+  <div class="barra baixo">
+    <div class="grupo" id="grupo-vel">
+      <div class="botoes">
+        <button class="redondo" id="vel-menos" aria-label="Mais devagar">−</button>
+        <button class="redondo" id="vel-mais" aria-label="Mais rápido">+</button>
+      </div>
+      <small id="rotulo-vel"></small>
+    </div>
+    <div class="grupo" id="grupo-voz">
+      <div class="botoes">
+        <button class="redondo" id="volta-frase" aria-label="Voltar uma frase">↑</button>
+        <button class="redondo" id="avanca-frase" aria-label="Avançar uma frase">↓</button>
+      </div>
+      <small>Frase</small>
+    </div>
+    <button class="gravar" id="btn-gravar" aria-label="Gravar"><span></span></button>
+    <div class="grupo">
+      <div class="botoes">
+        <button class="redondo" id="fonte-menos" aria-label="Letra menor">A−</button>
+        <button class="redondo" id="fonte-mais" aria-label="Letra maior">A+</button>
+      </div>
+      <small>Letra</small>
+    </div>
+  </div>
+</section>
+
+<section class="revisao" id="revisao" aria-label="Assistir tomada">
+  <div class="info" id="info-take"></div>
+  <video id="video-revisao" controls playsinline loop></video>
+  <div class="acoes">
+    <button class="forte" id="rev-usar">★ Usar esta e ir para o próximo bloco</button>
+    <button id="rev-repetir">Repetir este bloco</button>
+    <button id="rev-baixar">Baixar</button>
+    <button class="excluir" id="rev-excluir">Excluir</button>
+    <button id="rev-fechar">Fechar</button>
+  </div>
+</section>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const PAINEL = window.PAINEL || null; // só existe quando a página é aberta pelo painel
+  let guardado = {};
+  try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
+  const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const cfg = Object.assign({ divisao: "blocos", modo: "voz", parar: true, velocidade: 3, fonte: 32,
+                              altura: "40", contagem: "3", frontal: true }, guardado.cfg);
+  if (!Reconhecedor) cfg.modo = "auto";
+  const salvarCfg = () => { try { localStorage.setItem("estudio", JSON.stringify({ cfg, roteiro: $("roteiro").value })); } catch (_) {} };
+  const PALAVRAS_POR_SEG = 130 / 60; // fala calma: ~130 palavras por minuto
+  const contarPalavras = (t) => (t.match(/\S+/g) || []).length;
+  const segundos = (t) => Math.round(contarPalavras(t) / PALAVRAS_POR_SEG);
+  const mmss = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const dois = (x) => String(x).padStart(2, "0");
+  const hoje = new Date();
+  const SESSAO = `${hoje.getFullYear()}-${dois(hoje.getMonth() + 1)}-${dois(hoje.getDate())}-${dois(hoje.getHours())}${dois(hoje.getMinutes())}`;
+
+  // ---------------------------------------------------------------- preparação
+  if (PAINEL) {
+    $("link-painel").hidden = false;
+    $("bloco-ia").hidden = false;
+    if (PAINEL.roteiro) $("roteiro").value = PAINEL.roteiro;
+    if (PAINEL.titulo) $("tema-ia").value = PAINEL.titulo;
+  }
+  if (!$("roteiro").value.trim() && guardado.roteiro) $("roteiro").value = guardado.roteiro;
+  if (!window.isSecureContext || !navigator.mediaDevices) $("aviso-https").hidden = false;
+  if (!Reconhecedor) { $("sem-voz").hidden = false; $("modo").querySelector('[value="voz"]').disabled = true; }
+
+  function mostrarCfg() {
+    $("divisao").value = cfg.divisao; $("modo").value = cfg.modo; $("parar").checked = cfg.parar;
+    $("velocidade").value = cfg.velocidade; $("v-velocidade").textContent = cfg.velocidade;
+    $("fonte").value = cfg.fonte; $("v-fonte").textContent = cfg.fonte;
+    $("altura").value = cfg.altura; $("contagem").value = cfg.contagem;
+    $("rotulo-vel").textContent = "Velocidade " + cfg.velocidade;
+    const voz = cfg.modo === "voz";
+    $("campo-velocidade").hidden = voz; $("dica-voz").hidden = !voz; $("dica-auto").hidden = voz;
+    $("campo-parar").hidden = !voz;
+    $("grupo-vel").hidden = voz; $("grupo-voz").hidden = !voz;
+    document.documentElement.style.setProperty("--fonte", cfg.fonte + "px");
+    document.documentElement.style.setProperty("--altura-prompter", cfg.altura);
+    salvarCfg();
+  }
+  $("modo").onchange = (e) => { cfg.modo = e.target.value; mostrarCfg(); };
+  $("parar").onchange = (e) => { cfg.parar = e.target.checked; mostrarCfg(); };
+  $("velocidade").oninput = (e) => { cfg.velocidade = +e.target.value; mostrarCfg(); };
+  $("fonte").oninput = (e) => { cfg.fonte = +e.target.value; mostrarCfg(); };
+  $("altura").onchange = (e) => { cfg.altura = e.target.value; mostrarCfg(); };
+  $("contagem").onchange = (e) => { cfg.contagem = e.target.value; mostrarCfg(); };
+  mostrarCfg();
+
+  // ---------------------------------------------------------------- blocos
+  function lerBlocos() {
+    const texto = $("roteiro").value.trim();
+    if (!texto) return [];
+    if (cfg.divisao === "tudo") return [texto];
+    return texto.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+  }
+  let blocos = [], blocoAtual = 0;
+  const takes = [];       // { id, bloco, numero, blob, url, duracao, nome, baixado }
+  const escolhidos = {};  // bloco -> id da tomada escolhida
+  let proximoId = 1;
+
+  const tomadasDo = (b) => takes.filter((t) => t.bloco === b).sort((x, y) => x.numero - y.numero);
+  function escolhidaDo(b) {
+    const lista = tomadasDo(b);
+    return lista.find((t) => t.id === escolhidos[b]) || lista[lista.length - 1] || null;
+  }
+
+  function estimar() {
+    const n = contarPalavras($("roteiro").value);
+    if (!n) { $("estimativa").textContent = ""; return; }
+    const seg = Math.round(n / PALAVRAS_POR_SEG);
+    const total = seg < 60 ? seg + " s" : Math.floor(seg / 60) + " min " + (seg % 60) + " s";
+    $("estimativa").textContent = `${n} palavras · cerca de ${total} falando com calma` +
+      (cfg.divisao === "blocos" ? ` · ${blocos.length} ${blocos.length === 1 ? "bloco" : "blocos"}` : "");
+  }
+
+  function desenharBlocos() {
+    const lista = $("lista-blocos");
+    lista.textContent = "";
+    const mostrar = blocos.length > 0 && (cfg.divisao === "blocos" || takes.length > 0);
+    $("cartao-blocos").hidden = !mostrar;
+    if (!mostrar) return;
+    const umSo = blocos.length === 1;
+    $("titulo-blocos").textContent = umSo ? "3. Seus vídeos" : "3. Seus blocos";
+    const prontos = blocos.filter((_, i) => tomadasDo(i).length).length;
+    $("resumo-blocos").textContent = umSo
+      ? "Toque numa tomada para assistir, baixar ou excluir."
+      : `${prontos} de ${blocos.length} blocos gravados. Toque numa tomada para assistir. A marcada com ★ é a que vai para o vídeo.`;
+    $("dica-juntar").hidden = umSo;
+    const baixar = $("btn-baixar-todos");
+    baixar.hidden = !takes.length;
+    baixar.textContent = umSo ? "Baixar a escolhida" : `Baixar os escolhidos, em ordem (${prontos})`;
+
+    blocos.forEach((texto, i) => {
+      const tomadas = tomadasDo(i), escolhida = escolhidaDo(i), seg = segundos(texto);
+      const longo = !umSo && seg > 13;
+      const div = document.createElement("div");
+      div.className = "bloco";
+      const cab = document.createElement("div"); cab.className = "cab";
+      const titulo = document.createElement("b");
+      titulo.textContent = umSo ? "Roteiro inteiro" : `Bloco ${i + 1}`;
+      const dur = document.createElement("span");
+      dur.className = "meta" + (longo ? " longo" : "");
+      dur.textContent = ` · ~${seg} s` + (longo ? " (longo: divida em dois)" : "");
+      titulo.appendChild(dur);
+      const estado = document.createElement("span");
+      estado.className = "estado" + (tomadas.length ? " ok" : "");
+      estado.textContent = tomadas.length ? `✓ ${tomadas.length} ${tomadas.length === 1 ? "tomada" : "tomadas"}` : "falta gravar";
+      cab.append(titulo, estado);
+      const trecho = document.createElement("div"); trecho.className = "trecho"; trecho.textContent = texto;
+      const linha = document.createElement("div"); linha.className = "tomadas";
+      for (const t of tomadas) {
+        const b = document.createElement("button");
+        b.textContent = (t === escolhida ? "★ " : "") + `Tomada ${t.numero} · ${mmss(t.duracao)}`;
+        if (t === escolhida) b.className = "escolhida";
+        b.onclick = () => abrirRevisao(t, false);
+        linha.appendChild(b);
+      }
+      const gravar = document.createElement("button");
+      gravar.className = tomadas.length ? "" : "principal";
+      gravar.textContent = tomadas.length ? "Gravar de novo" : (umSo ? "Gravar" : "Gravar este bloco");
+      gravar.onclick = () => abrirEstudio(i);
+      linha.appendChild(gravar);
+      div.append(cab, trecho, linha);
+      lista.appendChild(div);
+    });
+  }
+  function atualizarTudo() {
+    blocos = lerBlocos();
+    if (blocoAtual >= blocos.length) blocoAtual = Math.max(0, blocos.length - 1);
+    estimar(); desenharBlocos();
+  }
+  $("divisao").onchange = (e) => {
+    if (takes.length && !confirm("Mudar o jeito de gravar embaralha as tomadas já feitas entre os blocos. Mudar mesmo assim?")) {
+      e.target.value = cfg.divisao; return;
+    }
+    cfg.divisao = e.target.value; mostrarCfg(); atualizarTudo();
+  };
+  $("roteiro").addEventListener("input", () => { atualizarTudo(); salvarCfg(); });
+  atualizarTudo();
+
+  $("btn-ia").onclick = async () => {
+    const btn = $("btn-ia");
+    if ($("roteiro").value.trim() && !confirm("Trocar o texto atual pelo roteiro da IA?")) return;
+    btn.disabled = true; btn.textContent = "Escrevendo… (até 1 minuto)";
+    $("erro-ia").hidden = true;
+    try {
+      const corpo = new FormData(); corpo.append("tema", $("tema-ia").value);
+      const r = await fetch("/roteiro", { method: "POST", body: corpo });
+      const dados = await r.json();
+      if (!r.ok) throw new Error(dados.erro || "Erro ao gerar roteiro");
+      $("roteiro").value = dados.roteiro;
+      $("tema-ia").value = dados.titulo;
+      $("dica-ia").hidden = !dados.dica_gravacao;
+      $("dica-ia").querySelector("span").textContent = dados.dica_gravacao;
+      atualizarTudo(); salvarCfg();
+    } catch (e) {
+      $("erro-ia").textContent = e.message; $("erro-ia").hidden = false;
+    } finally {
+      btn.disabled = false; btn.textContent = "Gerar roteiro com IA";
+    }
+  };
+
+  // ---------------------------------------------------------------- texto em palavras
+  const normalizar = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+  const rolo = $("rolo");
+  let palavras = [], spans = [], fimDeFrase = [], pos = 0, alvoScroll = 0, animando = 0, pararDepois = 0;
+
+  function montarTexto(texto) {
+    const caixa = $("texto");
+    caixa.textContent = "";
+    palavras = []; spans = []; fimDeFrase = [];
+    for (const pedaco of texto.split(/(\s+)/)) {
+      if (!pedaco) continue;
+      const n = normalizar(pedaco);
+      if (/^\s+$/.test(pedaco) || !n) { caixa.appendChild(document.createTextNode(pedaco)); continue; }
+      const span = document.createElement("span");
+      span.className = "p"; span.textContent = pedaco; span.dataset.i = palavras.length;
+      caixa.appendChild(span);
+      palavras.push(n); spans.push(span);
+      if (/[.!?…:;]["”')]*$/.test(pedaco)) fimDeFrase.push(palavras.length);
+    }
+    pos = 0; marcar(0, true);
+  }
+
+  const paddingTopo = () => parseFloat(getComputedStyle($("texto")).paddingTop) || 0;
+  function marcar(novo, forcar) {
+    novo = Math.max(0, Math.min(novo, palavras.length));
+    if (!forcar && novo === pos) return;
+    spans.forEach((s, i) => { s.classList.toggle("lida", i < novo); s.classList.toggle("atual", i === novo); });
+    pos = novo;
+    alvoScroll = spans.length ? (pos < spans.length ? spans[pos].offsetTop : rolo.scrollHeight) - paddingTopo() : 0;
+    animarAteAlvo();
+    // Falou a última palavra: para a gravação sozinho, um instante depois.
+    if (!forcar && cfg.modo === "voz" && cfg.parar && pos >= palavras.length && gravando()) {
+      clearTimeout(pararDepois);
+      pararDepois = setTimeout(() => { if (gravando()) gravador.stop(); }, 1200);
+    }
+  }
+
+  // ---------------------------------------------------------------- seguir a voz
+  function distancia(a, b) {
+    const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      let anterior = d[0]; d[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const t = d[j];
+        d[j] = Math.min(d[j] + 1, d[j - 1] + 1, anterior + (a[i - 1] === b[j - 1] ? 0 : 1));
+        anterior = t;
+      }
+    }
+    return d[b.length];
+  }
+  function parecida(escrita, falada) {
+    if (escrita === falada) return true;
+    if (Math.min(escrita.length, falada.length) < 4) return false;
+    return distancia(escrita, falada) <= (Math.max(escrita.length, falada.length) >= 8 ? 2 : 1);
+  }
+  // Passa por tudo o que você falou desde que começou a ouvir, na ordem, e anda o
+  // texto só quando as palavras batem com as próximas do roteiro. O que não está no
+  // roteiro é ignorado. Palavras curtas ("e", "a", "de") só contam se forem exatamente
+  // a próxima palavra; palavras maiores podem pular até 6 que o reconhecimento perdeu.
+  let ancora = 0, ignorar = 0, ultimasFaladas = [];
+  function ouvi(faladas) {
+    faladas = faladas.map(normalizar).filter(Boolean);
+    ultimasFaladas = faladas;
+    let c = ancora;
+    for (const w of faladas.slice(ignorar)) {
+      const limite = Math.min(palavras.length - 1, c + 6);
+      for (let j = c; j <= limite; j++) {
+        const salto = j - c;
+        if ((salto > 0 && w.length < 4) || (salto > 2 && w.length < 5)) break;
+        if (parecida(palavras[j], w)) { c = j + 1; break; }
+      }
+    }
+    if (c > pos) marcar(c);
+  }
+  // Depois de você mover o texto com o dedo, conta a partir dali.
+  function reancorar() { ancora = pos; ignorar = ultimasFaladas.length; }
+  function moverPara(i) { marcar(i, true); reancorar(); }
+
+  let rec = null, querOuvir = false;
+  function selo(texto, ouvindo) { $("selo").textContent = texto; $("selo").classList.toggle("ouvindo", !!ouvindo); $("selo").hidden = !texto; }
+
+  function comecarAOuvir() {
+    if (!Reconhecedor || querOuvir) return;
+    querOuvir = true;
+    rec = new Reconhecedor();
+    rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      let frase = "";
+      for (let i = 0; i < e.results.length; i++) frase += " " + e.results[i][0].transcript;
+      ouvi(frase.trim().split(/\s+/));
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      const motivos = {
+        "not-allowed": "O navegador não deixou usar o reconhecimento de voz. Libere o microfone para este site.",
+        "service-not-allowed": "O reconhecimento de voz está desligado neste celular. No iPhone, ative a Siri e o Ditado nos Ajustes.",
+        "network": "O reconhecimento de voz precisa de internet. Verifique a conexão.",
+        "audio-capture": "Este celular não deixou gravar e ouvir ao mesmo tempo. Use \"Rola sozinho\".",
+      };
+      $("msg").textContent = (motivos[e.error] || "O reconhecimento de voz parou (" + e.error + ").") + " Toque aqui para fechar.";
+      $("msg").classList.add("ativo");
+      if (e.error !== "network") querOuvir = false;
+    };
+    rec.onend = () => {
+      if (querOuvir) setTimeout(() => { if (querOuvir) iniciarRec(); }, 150);
+      else selo("", false);
+    };
+    iniciarRec();
+  }
+  function iniciarRec() {
+    ancora = pos; ignorar = 0; ultimasFaladas = [];
+    const faixa = stream && stream.getAudioTracks()[0];
+    try { rec.start(faixa); } catch (_) { try { rec.start(); } catch (__) {} }
+    selo("ouvindo", true);
+  }
+  function pararDeOuvir() {
+    querOuvir = false;
+    if (rec) { try { rec.abort(); } catch (_) {} rec = null; }
+    selo("", false);
+  }
+  $("msg").onclick = () => $("msg").classList.remove("ativo");
+
+  // ---------------------------------------------------------------- câmera
+  let stream = null, wakeLock = null;
+  async function ligarCamera() {
+    pararCamera();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: cfg.frontal ? "user" : "environment",
+                 width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (e) {
+      $("msg").textContent = e.name === "NotAllowedError"
+        ? "O navegador bloqueou a câmera. Libere a câmera e o microfone para este site nas configurações do navegador e tente de novo."
+        : "Não consegui abrir a câmera: " + e.message;
+      $("msg").classList.add("ativo");
+      return false;
+    }
+    $("camera").srcObject = stream;
+    $("camera").classList.toggle("espelho", cfg.frontal);
+    return true;
+  }
+  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  async function manterTelaLigada() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (_) {} }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && $("estudio").classList.contains("aberto")) manterTelaLigada();
+  });
+
+  function irParaBloco(i) {
+    if (gravando() || contando) return;
+    blocoAtual = Math.max(0, Math.min(i, blocos.length - 1));
+    montarTexto(blocos[blocoAtual] || "");
+    voltarAoInicio();
+    const n = tomadasDo(blocoAtual).length;
+    $("navbloco").style.visibility = blocos.length < 2 ? "hidden" : "visible";
+    $("rotulo-bloco").textContent = `Bloco ${blocoAtual + 1} de ${blocos.length}` + (n ? ` · ${n}✓` : "");
+    $("bloco-ant").disabled = blocoAtual === 0;
+    $("bloco-prox").disabled = blocoAtual >= blocos.length - 1;
+    selo(cfg.modo === "voz" ? "o texto anda quando você falar" : "pausado", false);
+  }
+  $("bloco-ant").onclick = () => irParaBloco(blocoAtual - 1);
+  $("bloco-prox").onclick = () => irParaBloco(blocoAtual + 1);
+
+  async function abrirEstudio(i) {
+    atualizarTudo();
+    if (!blocos.length) {
+      if (!confirm("O roteiro está vazio. Abrir a câmera mesmo assim?")) return;
+      blocos = [""];
+    }
+    $("msg").classList.remove("ativo");
+    $("estudio").classList.add("aberto");
+    irParaBloco(i);
+    manterTelaLigada();
+    if (!stream) await ligarCamera();
+  }
+  $("btn-abrir").onclick = () => {
+    // começa pelo primeiro bloco que ainda não foi gravado
+    const falta = blocos.findIndex((_, i) => !tomadasDo(i).length);
+    abrirEstudio(falta === -1 ? 0 : falta);
+  };
+  function fecharEstudio() {
+    if (gravando() || contando) return;
+    pararRolagem(); pararDeOuvir(); pararCamera();
+    $("estudio").classList.remove("aberto");
+    wakeLock?.release?.(); wakeLock = null;
+    desenharBlocos();
+  }
+  $("btn-fechar").onclick = fecharEstudio;
+  $("btn-virar").onclick = async () => {
+    if (gravando() || contando) return;
+    cfg.frontal = !cfg.frontal; salvarCfg();
+    await ligarCamera();
+  };
+
+  // ---------------------------------------------------------------- rolagem
+  let rolando = false, posicao = 0, ultimoQuadro = 0, ultimoScroll = 0, quadro = 0;
+
+  function animarAteAlvo() {
+    if (cfg.modo !== "voz") return;
+    cancelAnimationFrame(animando);
+    const passo = () => {
+      const falta = alvoScroll - rolo.scrollTop;
+      if (Math.abs(falta) < 1) { rolo.scrollTop = alvoScroll; return; }
+      rolo.scrollTop += falta * 0.14;
+      animando = requestAnimationFrame(passo);
+    };
+    animando = requestAnimationFrame(passo);
+  }
+
+  const pxPorSegundo = () => cfg.velocidade * 6 * (cfg.fonte / 32);
+  function passoAuto(t) {
+    if (!rolando) return;
+    if (Math.abs(rolo.scrollTop - ultimoScroll) > 2) posicao = rolo.scrollTop; // você arrastou o texto
+    const dt = ultimoQuadro ? Math.min((t - ultimoQuadro) / 1000, 0.1) : 0;
+    ultimoQuadro = t;
+    posicao += pxPorSegundo() * dt;
+    rolo.scrollTop = posicao;
+    ultimoScroll = rolo.scrollTop;
+    quadro = requestAnimationFrame(passoAuto);
+  }
+  function iniciarRolagem() {
+    if (cfg.modo === "voz") { comecarAOuvir(); return; }
+    if (rolando) return;
+    rolando = true; posicao = rolo.scrollTop; ultimoScroll = rolo.scrollTop; ultimoQuadro = 0;
+    selo("", false);
+    quadro = requestAnimationFrame(passoAuto);
+  }
+  function pararRolagem() {
+    rolando = false; cancelAnimationFrame(quadro);
+    if (cfg.modo === "auto") selo("pausado", false);
+  }
+  function voltarAoInicio() { pararRolagem(); cancelAnimationFrame(animando); posicao = 0; moverPara(0); rolo.scrollTop = 0; }
+
+  $("texto").onclick = (e) => {
+    if (cfg.modo === "voz") {
+      const s = e.target.closest(".p");
+      if (s) moverPara(+s.dataset.i);
+    } else {
+      rolando ? pararRolagem() : iniciarRolagem();
+    }
+  };
+  $("volta-frase").onclick = () => {
+    // volta para o começo da frase atual (ou da anterior, se já estiver no começo)
+    const comecos = [0, ...fimDeFrase].filter((f) => f < pos);
+    moverPara(comecos.length ? comecos[comecos.length - 1] : 0);
+  };
+  $("avanca-frase").onclick = () => moverPara(fimDeFrase.find((f) => f > pos) ?? palavras.length);
+  $("vel-menos").onclick = () => { cfg.velocidade = Math.max(1, cfg.velocidade - 1); mostrarCfg(); };
+  $("vel-mais").onclick = () => { cfg.velocidade = Math.min(10, cfg.velocidade + 1); mostrarCfg(); };
+  function mudarFonte(d) {
+    const proporcao = rolo.scrollTop / Math.max(1, rolo.scrollHeight);
+    cfg.fonte = Math.min(56, Math.max(20, cfg.fonte + d)); mostrarCfg();
+    if (cfg.modo === "voz") { marcar(pos, true); return; }
+    rolo.scrollTop = posicao = proporcao * rolo.scrollHeight; ultimoScroll = rolo.scrollTop;
+  }
+  $("fonte-menos").onclick = () => mudarFonte(-2);
+  $("fonte-mais").onclick = () => mudarFonte(2);
+
+  // ---------------------------------------------------------------- gravação
+  let gravador = null, pedacos = [], inicio = 0, relogio = 0, contando = false;
+  function gravando() { return !!gravador && gravador.state === "recording"; }
+  function formatoSuportado() {
+    const opcoes = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    return opcoes.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  }
+  async function contagemRegressiva(n) {
+    contando = true;
+    const el = $("contagem-num");
+    el.classList.add("ativo");
+    for (let i = n; i > 0; i--) { el.textContent = i; await new Promise((r) => setTimeout(r, 1000)); }
+    el.classList.remove("ativo");
+    contando = false;
+  }
+
+  $("btn-gravar").onclick = async () => {
+    if (contando) return;
+    if (gravando()) { clearTimeout(pararDepois); gravador.stop(); return; }
+    if (!stream && !(await ligarCamera())) return;
+    if (!window.MediaRecorder) { alert("Este navegador não grava vídeo. Atualize o navegador do celular."); return; }
+    $("msg").classList.remove("ativo");
+    voltarAoInicio();
+    // Na voz, começa a ouvir já na contagem: o reconhecimento leva um instante para ligar.
+    if (cfg.modo === "voz") comecarAOuvir();
+    const n = +cfg.contagem;
+    if (n) await contagemRegressiva(n);
+    if (!stream) return;
+
+    const tipo = formatoSuportado();
+    pedacos = [];
+    gravador = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 8_000_000 }, tipo ? { mimeType: tipo } : {}));
+    gravador.ondataavailable = (e) => e.data.size && pedacos.push(e.data);
+    gravador.onstop = terminarGravacao;
+    gravador.start(500);
+    inicio = Date.now();
+    $("btn-gravar").classList.add("ativo");
+    $("tempo").textContent = "00:00"; $("tempo").classList.add("ativo");
+    relogio = setInterval(() => ($("tempo").textContent = mmss((Date.now() - inicio) / 1000)), 250);
+    iniciarRolagem();
+  };
+
+  function terminarGravacao() {
+    clearInterval(relogio); clearTimeout(pararDepois);
+    pararRolagem(); pararDeOuvir();
+    $("btn-gravar").classList.remove("ativo");
+    $("tempo").classList.remove("ativo");
+    const tipo = gravador.mimeType || pedacos[0]?.type || "video/webm";
+    const blob = new Blob(pedacos, { type: tipo });
+    const anteriores = tomadasDo(blocoAtual);
+    const numero = (anteriores.length ? anteriores[anteriores.length - 1].numero : 0) + 1;
+    const ext = tipo.includes("mp4") ? "mp4" : "webm";
+    const nome = blocos.length > 1
+      ? `${SESSAO}-bloco-${dois(blocoAtual + 1)}-tomada-${numero}.${ext}`
+      : `${SESSAO}-video-tomada-${numero}.${ext}`;
+    const take = { id: proximoId++, bloco: blocoAtual, numero, blob, nome,
+                   url: URL.createObjectURL(blob), duracao: (Date.now() - inicio) / 1000 };
+    takes.push(take);
+    gravador = null;
+    desenharBlocos();
+    abrirRevisao(take, true);
+  }
+
+  // ---------------------------------------------------------------- assistir, escolher, baixar, excluir
+  let takeAtual = null, aposGravar = false;
+  function abrirRevisao(take, depoisDeGravar) {
+    takeAtual = take; aposGravar = depoisDeGravar;
+    const varios = blocos.length > 1, ultimo = take.bloco >= blocos.length - 1;
+    const marcada = escolhidos[take.bloco] === take.id;
+    $("video-revisao").src = take.url;
+    $("info-take").textContent = (varios ? `Bloco ${take.bloco + 1} · ` : "") +
+      `Tomada ${take.numero} · ${mmss(take.duracao)}` + (marcada ? " · ★ escolhida" : "");
+    $("rev-usar").hidden = !varios;
+    $("rev-usar").textContent = depoisDeGravar && !ultimo ? "★ Usar esta e ir para o próximo bloco"
+      : depoisDeGravar ? "★ Usar esta (último bloco)" : "★ Usar esta tomada";
+    $("rev-repetir").hidden = !depoisDeGravar;
+    $("rev-repetir").textContent = varios ? "Repetir este bloco" : "Gravar de novo";
+    $("rev-baixar").className = varios ? "" : "forte";
+    $("rev-baixar").textContent = varios ? "Baixar" : "Baixar no celular";
+    $("rev-fechar").textContent = depoisDeGravar ? "Fechar câmera" : "Voltar";
+    $("revisao").classList.add("aberto");
+    $("video-revisao").play().catch(() => {});
+  }
+  function fecharRevisao() {
+    $("video-revisao").pause(); $("video-revisao").removeAttribute("src"); $("video-revisao").load();
+    $("revisao").classList.remove("aberto");
+  }
+
+  $("rev-usar").onclick = () => {
+    const t = takeAtual;
+    escolhidos[t.bloco] = t.id;
+    fecharRevisao();
+    desenharBlocos();
+    if (!aposGravar) return;
+    if (t.bloco < blocos.length - 1) { irParaBloco(t.bloco + 1); return; }
+    fecharEstudio();
+    const falta = blocos.map((_, i) => i).filter((i) => !tomadasDo(i).length).map((i) => i + 1);
+    $("resumo-blocos").textContent = falta.length
+      ? `Último bloco gravado. Ainda falta: bloco ${falta.join(", ")}.`
+      : "Pronto! Todos os blocos gravados. Agora baixe os escolhidos.";
+    $("cartao-blocos").scrollIntoView({ behavior: "smooth" });
+  };
+  $("rev-repetir").onclick = () => { fecharRevisao(); irParaBloco(takeAtual.bloco); };
+  $("rev-fechar").onclick = () => { fecharRevisao(); if (aposGravar) fecharEstudio(); };
+  $("rev-baixar").onclick = () => baixar([takeAtual]);
+  $("rev-excluir").onclick = () => {
+    const t = takeAtual;
+    $("video-revisao").pause();
+    if (!t.baixado && !confirm("Excluir esta tomada? Ela ainda não foi baixada.")) return;
+    URL.revokeObjectURL(t.url);
+    takes.splice(takes.indexOf(t), 1);
+    if (escolhidos[t.bloco] === t.id) delete escolhidos[t.bloco];
+    fecharRevisao();
+    desenharBlocos();
+    if (aposGravar) irParaBloco(t.bloco); // volta para gravar o mesmo bloco
+  };
+
+  const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  async function baixar(lista) {
+    if (!lista.length) return;
+    // No iPhone, o menu de compartilhar tem "Salvar Vídeos", que manda direto para o app Fotos.
+    if (ehIphone) {
+      const arquivos = lista.map((t) => new File([t.blob], t.nome, { type: t.blob.type }));
+      if (navigator.canShare && navigator.canShare({ files: arquivos })) {
+        try { await navigator.share({ files: arquivos }); lista.forEach((t) => (t.baixado = true)); desenharBlocos(); return; }
+        catch (e) { if (e.name === "AbortError") return; }
+      }
+    }
+    // No Android, baixa um por um, na ordem (ficam em Downloads e aparecem na Galeria).
+    for (const t of lista) {
+      const a = document.createElement("a");
+      a.href = t.url; a.download = t.nome;
+      document.body.appendChild(a); a.click(); a.remove();
+      t.baixado = true;
+      if (lista.length > 1) await new Promise((r) => setTimeout(r, 900));
+    }
+    desenharBlocos();
+  }
+  $("btn-baixar-todos").onclick = () => {
+    const lista = blocos.map((_, i) => escolhidaDo(i)).filter(Boolean);
+    const falta = blocos.map((_, i) => i).filter((i) => !escolhidaDo(i)).map((i) => i + 1);
+    if (falta.length && blocos.length > 1 &&
+        !confirm(`Ainda falta gravar: bloco ${falta.join(", ")}. Baixar os que já estão gravados?`)) return;
+    baixar(lista);
+  };
+
+  window.__ouvi = ouvi; // usado nos testes automáticos
+  window.addEventListener("beforeunload", (e) => {
+    if (takes.some((t) => !t.baixado)) { e.preventDefault(); e.returnValue = ""; }
+  });
+})();
+</script>
+</body>
+</html>

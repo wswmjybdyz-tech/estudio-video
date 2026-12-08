@@ -1,0 +1,9 @@
+{
+  "name": "Gravar vídeo",
+  "short_name": "Gravar",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [{ "src": "icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
