@@ -192,15 +192,17 @@
       <div class="inteira">
         <label for="modo">Como o texto anda</label>
         <select id="modo">
-          <option value="voz">Segue a minha voz</option>
+          <option value="som">Anda enquanto eu falo</option>
+          <option value="palavras">Segue as palavras que eu falo (Android)</option>
           <option value="auto">Rola sozinho</option>
         </select>
-        <p class="meta" id="sem-voz" hidden>Este navegador não reconhece voz. Use o Chrome (Android) ou o Safari (iPhone) atualizados.</p>
+        <p class="meta" id="sem-voz" hidden>No iPhone, o Safari não deixa reconhecer as palavras enquanto grava.
+          Por isso aqui o texto anda pelo som da sua voz.</p>
         <label class="check" id="campo-parar"><input type="checkbox" id="parar">
-          <span>Parar a gravação sozinho quando eu falar a última palavra</span></label>
+          <span>Parar a gravação sozinho quando eu terminar o bloco</span></label>
       </div>
       <div id="campo-velocidade">
-        <label for="velocidade">Velocidade: <b id="v-velocidade"></b></label>
+        <label for="velocidade"><span id="nome-velocidade">Velocidade</span>: <b id="v-velocidade"></b></label>
         <input type="range" id="velocidade" min="1" max="10" step="1">
       </div>
       <div>
@@ -224,8 +226,15 @@
         </select>
       </div>
     </div>
-    <div class="dica" id="dica-voz">
-      <b>Seguindo a sua voz</b>
+    <div class="dica" id="dica-som">
+      <b>Anda enquanto você fala</b>
+      A página escuta o som da sua voz pelo mesmo microfone que grava. Enquanto você fala, o texto
+      anda no seu ritmo; quando você para, ele para. A próxima palavra fica amarela.
+      Se ele ficar adiantado ou atrasado, toque na palavra onde você está e ajuste o <b class="ok">ritmo</b>
+      com − e +. Grave num lugar silencioso: barulho forte também faz o texto andar.
+    </div>
+    <div class="dica" id="dica-voz" hidden>
+      <b>Seguindo as palavras</b>
       A palavra que você vai falar fica amarela. O texto só anda quando você fala o que está escrito;
       se parar ou falar outra coisa, ele espera. Se ele se perder, toque na palavra onde você está.
       Precisa de internet.
@@ -322,9 +331,12 @@
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
   const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const cfg = Object.assign({ divisao: "blocos", modo: "voz", parar: true, velocidade: 3, fonte: 32,
+  const cfg = Object.assign({ divisao: "blocos", modo: "som", parar: true, velocidade: 4, fonte: 32,
                               altura: "40", contagem: "3", frontal: true }, guardado.cfg);
-  if (!Reconhecedor) cfg.modo = "auto";
+  const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // "voz" era o nome antigo de "palavras". No iPhone (ou sem reconhecimento), usa o som da voz.
+  if (cfg.modo === "voz") cfg.modo = ehIphone ? "som" : "palavras";
+  if (cfg.modo === "palavras" && (ehIphone || !Reconhecedor)) cfg.modo = "som";
   const salvarCfg = () => { try { localStorage.setItem("estudio", JSON.stringify({ cfg, roteiro: $("roteiro").value })); } catch (_) {} };
   const PALAVRAS_POR_SEG = 130 / 60; // fala calma: ~130 palavras por minuto
   const contarPalavras = (t) => (t.match(/\S+/g) || []).length;
@@ -343,18 +355,23 @@
   }
   if (!$("roteiro").value.trim() && guardado.roteiro) $("roteiro").value = guardado.roteiro;
   if (!window.isSecureContext || !navigator.mediaDevices) $("aviso-https").hidden = false;
-  if (!Reconhecedor) { $("sem-voz").hidden = false; $("modo").querySelector('[value="voz"]').disabled = true; }
+  if (ehIphone || !Reconhecedor) {
+    $("modo").querySelector('[value="palavras"]').disabled = true;
+    $("sem-voz").hidden = !ehIphone;
+  }
 
   function mostrarCfg() {
     $("divisao").value = cfg.divisao; $("modo").value = cfg.modo; $("parar").checked = cfg.parar;
     $("velocidade").value = cfg.velocidade; $("v-velocidade").textContent = cfg.velocidade;
     $("fonte").value = cfg.fonte; $("v-fonte").textContent = cfg.fonte;
     $("altura").value = cfg.altura; $("contagem").value = cfg.contagem;
-    $("rotulo-vel").textContent = "Velocidade " + cfg.velocidade;
-    const voz = cfg.modo === "voz";
-    $("campo-velocidade").hidden = voz; $("dica-voz").hidden = !voz; $("dica-auto").hidden = voz;
-    $("campo-parar").hidden = !voz;
-    $("grupo-vel").hidden = voz; $("grupo-voz").hidden = !voz;
+    const m = cfg.modo;
+    $("rotulo-vel").textContent = (m === "som" ? "Ritmo " : "Velocidade ") + cfg.velocidade;
+    $("nome-velocidade").textContent = m === "som" ? "Ritmo da fala" : "Velocidade";
+    $("campo-velocidade").hidden = m === "palavras";
+    $("dica-som").hidden = m !== "som"; $("dica-voz").hidden = m !== "palavras"; $("dica-auto").hidden = m !== "auto";
+    $("campo-parar").hidden = m === "auto";
+    $("grupo-vel").hidden = m === "palavras"; $("grupo-voz").hidden = m !== "palavras";
     document.documentElement.style.setProperty("--fonte", cfg.fonte + "px");
     document.documentElement.style.setProperty("--altura-prompter", cfg.altura);
     salvarCfg();
@@ -500,6 +517,8 @@
       palavras.push(n); spans.push(span);
       if (/[.!?…:;]["”')]*$/.test(pedaco)) fimDeFrase.push(palavras.length);
     }
+    inicioLetras = [0];
+    for (const w of palavras) inicioLetras.push(inicioLetras[inicioLetras.length - 1] + w.length + 1);
     pos = 0; marcar(0, true);
   }
 
@@ -512,7 +531,7 @@
     alvoScroll = spans.length ? (pos < spans.length ? spans[pos].offsetTop : rolo.scrollHeight) - paddingTopo() : 0;
     animarAteAlvo();
     // Falou a última palavra: para a gravação sozinho, um instante depois.
-    if (!forcar && cfg.modo === "voz" && cfg.parar && pos >= palavras.length && gravando()) {
+    if (!forcar && cfg.modo === "palavras" && cfg.parar && pos >= palavras.length && gravando()) {
       clearTimeout(pararDepois);
       pararDepois = setTimeout(() => { if (gravando()) gravador.stop(); }, 1200);
     }
@@ -557,7 +576,7 @@
   }
   // Depois de você mover o texto com o dedo, conta a partir dali.
   function reancorar() { ancora = pos; ignorar = ultimasFaladas.length; }
-  function moverPara(i) { marcar(i, true); reancorar(); }
+  function moverPara(i) { marcar(i, true); reancorar(); posLetras = inicioDaPalavra(pos); }
 
   let rec = null, querOuvir = false;
   function selo(texto, ouvindo) { $("selo").textContent = texto; $("selo").classList.toggle("ouvindo", !!ouvindo); $("selo").hidden = !texto; }
@@ -578,8 +597,17 @@
         "not-allowed": "O navegador não deixou usar o reconhecimento de voz. Libere o microfone para este site.",
         "service-not-allowed": "O reconhecimento de voz está desligado neste celular. No iPhone, ative a Siri e o Ditado nos Ajustes.",
         "network": "O reconhecimento de voz precisa de internet. Verifique a conexão.",
-        "audio-capture": "Este celular não deixou gravar e ouvir ao mesmo tempo. Use \"Rola sozinho\".",
       };
+      if (["audio-capture", "not-allowed", "service-not-allowed"].includes(e.error)) {
+        // Este celular não deixa reconhecer palavras enquanto grava: passa a seguir o som da voz.
+        pararDeOuvir();
+        cfg.modo = "som"; mostrarCfg();
+        if (gravando() || contando) comecarSom();
+        $("msg").textContent = "Este celular não deixa reconhecer as palavras enquanto grava. " +
+          "Mudei para \"Anda enquanto eu falo\". Toque aqui para fechar.";
+        $("msg").classList.add("ativo");
+        return;
+      }
       $("msg").textContent = (motivos[e.error] || "O reconhecimento de voz parou (" + e.error + ").") + " Toque aqui para fechar.";
       $("msg").classList.add("ativo");
       if (e.error !== "network") querOuvir = false;
@@ -603,16 +631,102 @@
   }
   $("msg").onclick = () => $("msg").classList.remove("ativo");
 
+  // ---------------------------------------------------------------- andar pelo som da voz
+  // Mede o volume do microfone (o mesmo que está gravando, sem disputar com a gravação).
+  // Enquanto você fala, o texto anda no ritmo escolhido, contado em letras, porque palavra
+  // longa demora mais para falar. Quando você para, ele para.
+  let audioCtx = null, analisador = null, fonteAudio = null, amostra = null;
+  let somAtivo = false, somQuadro = 0, somUltimo = 0, falandoAte = 0, silencioDesde = 0, falandoAntes = null;
+  let pisoDb = -60, posLetras = 0, inicioLetras = [];
+  const letrasPorSegundo = () => 6 + 1.5 * cfg.velocidade; // ritmo 4 = 12 letras por segundo de fala
+  function inicioDaPalavra(i) { return inicioLetras[Math.min(i, inicioLetras.length - 1)] || 0; }
+  function prepararSom() {
+    // chamado dentro do toque no botão: o iPhone só libera o áudio depois de um toque
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !stream || !stream.getAudioTracks().length) return false;
+    try {
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      try { fonteAudio && fonteAudio.disconnect(); } catch (_) {}
+      fonteAudio = audioCtx.createMediaStreamSource(stream);
+      analisador = audioCtx.createAnalyser(); analisador.fftSize = 1024;
+      amostra = new Uint8Array(analisador.fftSize);
+      fonteAudio.connect(analisador);
+      return true;
+    } catch (_) { return false; }
+  }
+  function nivelDb() {
+    if (!analisador) return -100;
+    analisador.getByteTimeDomainData(amostra);
+    let soma = 0;
+    for (let i = 0; i < amostra.length; i++) { const v = (amostra[i] - 128) / 128; soma += v * v; }
+    return 10 * Math.log10(soma / amostra.length + 1e-10);
+  }
+  async function medirSilencio(ms) {
+    if (!analisador && !prepararSom()) return;
+    const niveis = [], fim = performance.now() + ms;
+    while (performance.now() < fim) { niveis.push(nivelDb()); await new Promise((r) => setTimeout(r, 50)); }
+    niveis.sort((a, b) => a - b);
+    if (niveis.length) pisoDb = Math.min(-35, niveis[Math.floor(niveis.length / 2)]);
+  }
+  function comecarSom() {
+    if (somAtivo || (!analisador && !prepararSom())) return;
+    somAtivo = true; somUltimo = 0; falandoAte = 0; silencioDesde = 0; falandoAntes = null;
+    posLetras = inicioDaPalavra(pos);
+    somQuadro = requestAnimationFrame(passoSom);
+  }
+  function pararSom() { somAtivo = false; cancelAnimationFrame(somQuadro); }
+  function passoSom(t) {
+    if (!somAtivo) return;
+    const dt = somUltimo ? Math.min((t - somUltimo) / 1000, 0.1) : 0;
+    somUltimo = t;
+    const db = nivelDb();
+    if (db > Math.max(pisoDb + 12, -50)) falandoAte = t + 350;   // pequenas pausas entre palavras contam como fala
+    const falando = t < falandoAte;
+    if (falando) {
+      silencioDesde = 0;
+      const total = inicioLetras[inicioLetras.length - 1] || 0;
+      posLetras = Math.min(total, posLetras + letrasPorSegundo() * dt);
+      let i = pos;
+      while (i < palavras.length && inicioLetras[i + 1] <= posLetras) i++;
+      if (i !== pos) marcar(i);
+    } else {
+      if (!silencioDesde) silencioDesde = t;
+      pisoDb = Math.min(-35, pisoDb * 0.995 + db * 0.005); // acompanha o barulho do ambiente
+    }
+    if (falando !== falandoAntes) { selo(falando ? "falando" : "esperando você falar", falando); falandoAntes = falando; }
+    // terminou o bloco e ficou em silêncio um instante: para a gravação sozinho
+    if (cfg.parar && pos >= palavras.length && silencioDesde && t - silencioDesde > 900 && gravando()) {
+      pararSom(); gravador.stop(); return;
+    }
+    somQuadro = requestAnimationFrame(passoSom);
+  }
+
   // ---------------------------------------------------------------- câmera
   let stream = null, wakeLock = null;
+  const pedirCamera = (largura, altura) => navigator.mediaDevices.getUserMedia({
+    video: { facingMode: cfg.frontal ? "user" : "environment",
+             width: { ideal: largura }, height: { ideal: altura }, frameRate: { ideal: 30 } },
+    audio: { echoCancellation: true, noiseSuppression: true },
+  });
+  const esperarImagem = (v) => new Promise((ok) => {
+    if (v.videoWidth) return ok();
+    v.onloadedmetadata = () => ok();
+    setTimeout(ok, 2500);
+  });
   async function ligarCamera() {
     pararCamera();
+    analisador = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: cfg.frontal ? "user" : "environment",
-                 width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      stream = await pedirCamera(1920, 1080);
+      const v = $("camera");
+      v.srcObject = stream;
+      await esperarImagem(v);
+      // Celular em pé e imagem deitada: pede de novo, com a altura maior que a largura.
+      if (innerHeight > innerWidth && v.videoWidth > v.videoHeight) {
+        pararCamera();
+        stream = await pedirCamera(1080, 1920);
+      }
     } catch (e) {
       $("msg").textContent = e.name === "NotAllowedError"
         ? "O navegador bloqueou a câmera. Libere a câmera e o microfone para este site nas configurações do navegador e tente de novo."
@@ -624,7 +738,7 @@
     $("camera").classList.toggle("espelho", cfg.frontal);
     return true;
   }
-  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; analisador = null; }
   async function manterTelaLigada() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (_) {} }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && $("estudio").classList.contains("aberto")) manterTelaLigada();
@@ -640,7 +754,7 @@
     $("rotulo-bloco").textContent = `Bloco ${blocoAtual + 1} de ${blocos.length}` + (n ? ` · ${n}✓` : "");
     $("bloco-ant").disabled = blocoAtual === 0;
     $("bloco-prox").disabled = blocoAtual >= blocos.length - 1;
-    selo(cfg.modo === "voz" ? "o texto anda quando você falar" : "pausado", false);
+    selo(cfg.modo === "auto" ? "pausado" : "o texto anda quando você falar", false);
   }
   $("bloco-ant").onclick = () => irParaBloco(blocoAtual - 1);
   $("bloco-prox").onclick = () => irParaBloco(blocoAtual + 1);
@@ -680,7 +794,7 @@
   let rolando = false, posicao = 0, ultimoQuadro = 0, ultimoScroll = 0, quadro = 0;
 
   function animarAteAlvo() {
-    if (cfg.modo !== "voz") return;
+    if (cfg.modo === "auto") return;
     cancelAnimationFrame(animando);
     const passo = () => {
       const falta = alvoScroll - rolo.scrollTop;
@@ -703,7 +817,8 @@
     quadro = requestAnimationFrame(passoAuto);
   }
   function iniciarRolagem() {
-    if (cfg.modo === "voz") { comecarAOuvir(); return; }
+    if (cfg.modo === "palavras") { comecarAOuvir(); return; }
+    if (cfg.modo === "som") { comecarSom(); return; }
     if (rolando) return;
     rolando = true; posicao = rolo.scrollTop; ultimoScroll = rolo.scrollTop; ultimoQuadro = 0;
     selo("", false);
@@ -711,12 +826,13 @@
   }
   function pararRolagem() {
     rolando = false; cancelAnimationFrame(quadro);
+    pararSom();
     if (cfg.modo === "auto") selo("pausado", false);
   }
   function voltarAoInicio() { pararRolagem(); cancelAnimationFrame(animando); posicao = 0; moverPara(0); rolo.scrollTop = 0; }
 
   $("texto").onclick = (e) => {
-    if (cfg.modo === "voz") {
+    if (cfg.modo !== "auto") {
       const s = e.target.closest(".p");
       if (s) moverPara(+s.dataset.i);
     } else {
@@ -734,7 +850,7 @@
   function mudarFonte(d) {
     const proporcao = rolo.scrollTop / Math.max(1, rolo.scrollHeight);
     cfg.fonte = Math.min(56, Math.max(20, cfg.fonte + d)); mostrarCfg();
-    if (cfg.modo === "voz") { marcar(pos, true); return; }
+    if (cfg.modo !== "auto") { marcar(pos, true); return; }
     rolo.scrollTop = posicao = proporcao * rolo.scrollHeight; ultimoScroll = rolo.scrollTop;
   }
   $("fonte-menos").onclick = () => mudarFonte(-2);
@@ -759,14 +875,18 @@
   $("btn-gravar").onclick = async () => {
     if (contando) return;
     if (gravando()) { clearTimeout(pararDepois); gravador.stop(); return; }
+    // O áudio para medir a voz precisa ser ligado aqui, logo no toque (exigência do iPhone).
+    if (cfg.modo === "som" && stream) prepararSom();
     if (!stream && !(await ligarCamera())) return;
     if (!window.MediaRecorder) { alert("Este navegador não grava vídeo. Atualize o navegador do celular."); return; }
     $("msg").classList.remove("ativo");
     voltarAoInicio();
-    // Na voz, começa a ouvir já na contagem: o reconhecimento leva um instante para ligar.
-    if (cfg.modo === "voz") comecarAOuvir();
+    // Nas palavras, começa a ouvir já na contagem: o reconhecimento leva um instante para ligar.
+    if (cfg.modo === "palavras") comecarAOuvir();
     const n = +cfg.contagem;
-    if (n) await contagemRegressiva(n);
+    // No som da voz, mede o barulho do ambiente durante a contagem (fique em silêncio).
+    if (cfg.modo === "som") await Promise.all([medirSilencio(n ? n * 1000 - 200 : 400), n ? contagemRegressiva(n) : null]);
+    else if (n) await contagemRegressiva(n);
     if (!stream) return;
 
     const tipo = formatoSuportado();
@@ -821,7 +941,9 @@
     $("rev-baixar").textContent = varios ? "Baixar" : "Baixar no celular";
     $("rev-fechar").textContent = depoisDeGravar ? "Fechar câmera" : "Voltar";
     $("revisao").classList.add("aberto");
-    $("video-revisao").play().catch(() => {});
+    const v = $("video-revisao"), base = $("info-take").textContent;
+    v.onloadedmetadata = () => { if (v.videoWidth) $("info-take").textContent = `${base} · ${v.videoWidth}×${v.videoHeight}`; };
+    v.play().catch(() => {});
   }
   function fecharRevisao() {
     $("video-revisao").pause(); $("video-revisao").removeAttribute("src"); $("video-revisao").load();
@@ -857,7 +979,6 @@
     if (aposGravar) irParaBloco(t.bloco); // volta para gravar o mesmo bloco
   };
 
-  const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   async function baixar(lista) {
     if (!lista.length) return;
     // No iPhone, o menu de compartilhar tem "Salvar Vídeos", que manda direto para o app Fotos.

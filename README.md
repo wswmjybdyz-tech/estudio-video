@@ -3,7 +3,7 @@
 Página para gravar vídeos no celular com teleprompter:
 
 - o texto fica no alto da tela, perto da câmera;
-- **segue a sua voz**: só avança quando você fala as palavras do roteiro;
+- **anda enquanto você fala** (pelo som da voz, funciona no iPhone) ou segue as palavras do roteiro (Android);
 - grava **um parágrafo por vez** (blocos de ~10 segundos), com várias tomadas por bloco;
 - depois de gravar: assistir, escolher, baixar no celular ou excluir;
 - baixa as tomadas escolhidas **na ordem** dos blocos, prontas para juntar no Instagram.
