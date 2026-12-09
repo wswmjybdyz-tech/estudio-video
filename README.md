@@ -11,3 +11,5 @@ Página para gravar vídeos no celular com teleprompter:
 Os vídeos nunca saem do celular: nada é enviado a servidor nenhum.
 
 É a mesma página de `estudio/index.html` do projeto `agente-instagram`.
+
+O reconhecimento de voz usa o Vosk (licença Apache 2.0): veja [LICENCAS.md](LICENCAS.md).

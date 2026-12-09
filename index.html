@@ -192,12 +192,11 @@
       <div class="inteira">
         <label for="modo">Como o texto anda</label>
         <select id="modo">
-          <option value="som">Anda enquanto eu falo</option>
-          <option value="palavras">Segue as palavras que eu falo (Android)</option>
+          <option value="palavras">Segue as palavras que eu leio</option>
+          <option value="som">Anda com qualquer som da voz</option>
           <option value="auto">Rola sozinho</option>
         </select>
-        <p class="meta" id="sem-voz" hidden>No iPhone, o Safari não deixa reconhecer as palavras enquanto grava.
-          Por isso aqui o texto anda pelo som da sua voz.</p>
+        <p class="meta" id="estado-voz" hidden></p>
         <label class="check" id="campo-parar"><input type="checkbox" id="parar">
           <span>Parar a gravação sozinho quando eu terminar o bloco</span></label>
       </div>
@@ -226,18 +225,21 @@
         </select>
       </div>
     </div>
-    <div class="dica" id="dica-som">
-      <b>Anda enquanto você fala</b>
+    <div class="dica" id="dica-som" hidden>
+      <b>Anda com qualquer som</b>
       A página escuta o som da sua voz pelo mesmo microfone que grava. Enquanto você fala, o texto
       anda no seu ritmo; quando você para, ele para. A próxima palavra fica amarela.
       Se ele ficar adiantado ou atrasado, toque na palavra onde você está e ajuste o <b class="ok">ritmo</b>
       com − e +. Grave num lugar silencioso: barulho forte também faz o texto andar.
     </div>
-    <div class="dica" id="dica-voz" hidden>
+    <div class="dica" id="dica-voz">
       <b>Seguindo as palavras</b>
-      A palavra que você vai falar fica amarela. O texto só anda quando você fala o que está escrito;
-      se parar ou falar outra coisa, ele espera. Se ele se perder, toque na palavra onde você está.
-      Precisa de internet.
+      A palavra que você vai ler fica amarela. O texto só anda quando a página reconhece as
+      palavras do roteiro; se você parar ou falar outra coisa, ele espera. Se ele se perder,
+      toque na palavra onde você está. O reconhecimento roda dentro do celular: na primeira vez
+      baixa a voz em português (31 MB, melhor no Wi-Fi) e depois funciona até sem internet.
+      Nomes estrangeiros (como Míchkin) às vezes não são reconhecidos: o texto pula para a
+      próxima palavra que você ler.
     </div>
     <div class="dica" id="dica-auto" hidden>
       <b>Rolando sozinho</b>
@@ -330,13 +332,12 @@
   const PAINEL = window.PAINEL || null; // só existe quando a página é aberta pelo painel
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
-  const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const cfg = Object.assign({ divisao: "blocos", modo: "som", parar: true, velocidade: 4, fonte: 32,
+  const cfg = Object.assign({ divisao: "blocos", modo: "palavras", parar: true, velocidade: 4, fonte: 32,
                               altura: "40", contagem: "3", frontal: true }, guardado.cfg);
   const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  // "voz" era o nome antigo de "palavras". No iPhone (ou sem reconhecimento), usa o som da voz.
-  if (cfg.modo === "voz") cfg.modo = ehIphone ? "som" : "palavras";
-  if (cfg.modo === "palavras" && (ehIphone || !Reconhecedor)) cfg.modo = "som";
+  if (cfg.modo === "voz" || cfg.modo === "som") cfg.modo = "palavras"; // versões antigas: agora segue as palavras
+  // Onde estão o reconhecedor de voz e o modelo em português (no GitHub Pages).
+  const BASE = PAINEL ? "https://wswmjybdyz-tech.github.io/estudio-video/" : "./";
   const salvarCfg = () => { try { localStorage.setItem("estudio", JSON.stringify({ cfg, roteiro: $("roteiro").value })); } catch (_) {} };
   const PALAVRAS_POR_SEG = 130 / 60; // fala calma: ~130 palavras por minuto
   const contarPalavras = (t) => (t.match(/\S+/g) || []).length;
@@ -355,10 +356,6 @@
   }
   if (!$("roteiro").value.trim() && guardado.roteiro) $("roteiro").value = guardado.roteiro;
   if (!window.isSecureContext || !navigator.mediaDevices) $("aviso-https").hidden = false;
-  if (ehIphone || !Reconhecedor) {
-    $("modo").querySelector('[value="palavras"]').disabled = true;
-    $("sem-voz").hidden = !ehIphone;
-  }
 
   function mostrarCfg() {
     $("divisao").value = cfg.divisao; $("modo").value = cfg.modo; $("parar").checked = cfg.parar;
@@ -376,7 +373,7 @@
     document.documentElement.style.setProperty("--altura-prompter", cfg.altura);
     salvarCfg();
   }
-  $("modo").onchange = (e) => { cfg.modo = e.target.value; mostrarCfg(); };
+  $("modo").onchange = (e) => { cfg.modo = e.target.value; mostrarCfg(); if (cfg.modo === "palavras") prepararModelo().catch(() => {}); };
   $("parar").onchange = (e) => { cfg.parar = e.target.checked; mostrarCfg(); };
   $("velocidade").oninput = (e) => { cfg.velocidade = +e.target.value; mostrarCfg(); };
   $("fonte").oninput = (e) => { cfg.fonte = +e.target.value; mostrarCfg(); };
@@ -563,14 +560,19 @@
   function ouvi(faladas) {
     faladas = faladas.map(normalizar).filter(Boolean);
     ultimasFaladas = faladas;
-    let c = ancora;
+    let c = ancora, anteriorBateu = false;
     for (const w of faladas.slice(ignorar)) {
-      const limite = Math.min(palavras.length - 1, c + 6);
+      // palavra longa ("ingênuo", "Rússia") quase nunca é engano: pode pular as que o reconhecedor perdeu
+      const limite = Math.min(palavras.length - 1, c + (w.length >= 6 ? 10 : 6));
+      let bateu = false;
       for (let j = c; j <= limite; j++) {
         const salto = j - c;
-        if ((salto > 0 && w.length < 4) || (salto > 2 && w.length < 5)) break;
-        if (parecida(palavras[j], w)) { c = j + 1; break; }
+        // palavra curta ("e", "a", "de") só conta se for a próxima e vier logo depois de outra certa
+        if (w.length < 4 && (salto > 0 || !anteriorBateu)) break;
+        if (salto > 2 && w.length < 5) break;
+        if (parecida(palavras[j], w)) { c = j + 1; bateu = true; break; }
       }
+      anteriorBateu = bateu;
     }
     if (c > pos) marcar(c);
   }
@@ -578,56 +580,107 @@
   function reancorar() { ancora = pos; ignorar = ultimasFaladas.length; }
   function moverPara(i) { marcar(i, true); reancorar(); posLetras = inicioDaPalavra(pos); }
 
-  let rec = null, querOuvir = false;
   function selo(texto, ouvindo) { $("selo").textContent = texto; $("selo").classList.toggle("ouvindo", !!ouvindo); $("selo").hidden = !texto; }
 
-  function comecarAOuvir() {
-    if (!Reconhecedor || querOuvir) return;
-    querOuvir = true;
-    rec = new Reconhecedor();
-    rec.lang = "pt-BR"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onresult = (e) => {
-      let frase = "";
-      for (let i = 0; i < e.results.length; i++) frase += " " + e.results[i][0].transcript;
-      ouvi(frase.trim().split(/\s+/));
-    };
-    rec.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      const motivos = {
-        "not-allowed": "O navegador não deixou usar o reconhecimento de voz. Libere o microfone para este site.",
-        "service-not-allowed": "O reconhecimento de voz está desligado neste celular. No iPhone, ative a Siri e o Ditado nos Ajustes.",
-        "network": "O reconhecimento de voz precisa de internet. Verifique a conexão.",
-      };
-      if (["audio-capture", "not-allowed", "service-not-allowed"].includes(e.error)) {
-        // Este celular não deixa reconhecer palavras enquanto grava: passa a seguir o som da voz.
-        pararDeOuvir();
-        cfg.modo = "som"; mostrarCfg();
-        if (gravando() || contando) comecarSom();
-        $("msg").textContent = "Este celular não deixa reconhecer as palavras enquanto grava. " +
-          "Mudei para \"Anda enquanto eu falo\". Toque aqui para fechar.";
-        $("msg").classList.add("ativo");
-        return;
-      }
-      $("msg").textContent = (motivos[e.error] || "O reconhecimento de voz parou (" + e.error + ").") + " Toque aqui para fechar.";
-      $("msg").classList.add("ativo");
-      if (e.error !== "network") querOuvir = false;
-    };
-    rec.onend = () => {
-      if (querOuvir) setTimeout(() => { if (querOuvir) iniciarRec(); }, 150);
-      else selo("", false);
-    };
-    iniciarRec();
+  // ---------------------------------------------------------------- reconhecer as palavras (dentro do celular)
+  // Usa o Vosk, um reconhecedor de voz que roda na própria página, com um modelo em português.
+  // Ele ouve o mesmo microfone que está gravando, então não disputa com a gravação (no iPhone,
+  // o reconhecimento do próprio Safari não funciona enquanto grava). Só procura as palavras do
+  // bloco atual, o que deixa o reconhecimento bem mais certeiro.
+  let modeloPromessa = null, modelo = null, reconhecedor = null, processador = null, mudo = null;
+  let querOuvir = false, finais = [];
+  const MODELO_URL = BASE + "modelo-pt.tar.gz";
+  function avisoVoz(texto) { $("estado-voz").textContent = texto; $("estado-voz").hidden = !texto; }
+  function carregarScript(src) {
+    return new Promise((ok, erro) => {
+      const el = document.createElement("script");
+      el.src = src; el.onload = ok; el.onerror = () => erro(new Error("sem conexão"));
+      document.head.appendChild(el);
+    });
   }
-  function iniciarRec() {
+  async function baixarModelo(progresso) {
+    let cache = null;
+    try {
+      cache = await caches.open("voz-pt-v1");
+      const guardada = await cache.match(MODELO_URL);
+      if (guardada) return URL.createObjectURL(await guardada.blob());
+    } catch (_) { cache = null; }
+    const resp = await fetch(MODELO_URL);
+    if (!resp.ok || !resp.body) throw new Error("sem conexão");
+    const total = +resp.headers.get("content-length") || 32455105;
+    const leitor = resp.body.getReader(), partes = [];
+    let recebido = 0;
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      partes.push(value); recebido += value.length; progresso(recebido, total);
+    }
+    const blob = new Blob(partes, { type: "application/gzip" });
+    try { if (cache) await cache.put(MODELO_URL, new Response(blob)); } catch (_) {}
+    return URL.createObjectURL(blob);
+  }
+  function prepararModelo() {
+    if (modelo) return Promise.resolve(modelo);
+    if (!modeloPromessa) {
+      const mostrar = (t) => { avisoVoz(t); if ($("estudio").classList.contains("aberto") && !gravando()) selo(t, false); };
+      modeloPromessa = (async () => {
+        mostrar("Preparando o reconhecimento de voz…");
+        if (!window.Vosk) await carregarScript(BASE + "vosk.js");
+        const url = await baixarModelo((r, t) => mostrar(`Baixando a voz em português: ${Math.round(r / 1048576)} de ${Math.round(t / 1048576)} MB`));
+        mostrar("Preparando o reconhecimento de voz…");
+        const m = await Promise.race([
+          Vosk.createModel(url),
+          new Promise((_, erro) => setTimeout(() => erro(new Error("demorou demais")), 90000)),
+        ]);
+        modelo = m;
+        avisoVoz("✓ Reconhecimento de voz pronto (funciona até sem internet).");
+        if ($("estudio").classList.contains("aberto") && !gravando()) selo("o texto anda quando você ler", false);
+        return m;
+      })().catch((e) => {
+        modeloPromessa = null;
+        avisoVoz("Não consegui preparar o reconhecimento de voz (" + e.message + "). Verifique a internet e abra a câmera de novo.");
+        throw e;
+      });
+    }
+    return modeloPromessa;
+  }
+  function gramatica() {
+    const unicas = new Set();
+    for (const w of (blocos[blocoAtual] || "").toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+      if (w && !/^\d+$/.test(w)) unicas.add(w);
+    }
+    return JSON.stringify([...unicas, "[unk]"]);
+  }
+  function comecarAOuvir() {
+    if (querOuvir || !modelo || !prepararSom()) return false;
+    querOuvir = true; finais = [];
     ancora = pos; ignorar = 0; ultimasFaladas = [];
-    const faixa = stream && stream.getAudioTracks()[0];
-    try { rec.start(faixa); } catch (_) { try { rec.start(); } catch (__) {} }
+    reconhecedor = new modelo.KaldiRecognizer(audioCtx.sampleRate, gramatica());
+    reconhecedor.on("result", (m) => {
+      const t = ((m.result && m.result.text) || "").trim();
+      if (t) finais.push(...t.split(/\s+/));
+      ouvi(finais);
+    });
+    reconhecedor.on("partialresult", (m) => {
+      const t = ((m.result && m.result.partial) || "").trim();
+      ouvi(t ? finais.concat(t.split(/\s+/)) : finais);
+    });
+    processador = audioCtx.createScriptProcessor(4096, 1, 1);
+    processador.onaudioprocess = (e) => {
+      if (querOuvir && reconhecedor) { try { reconhecedor.acceptWaveform(e.inputBuffer); } catch (_) {} }
+    };
+    mudo = audioCtx.createGain(); mudo.gain.value = 0; // precisa ir até a saída para funcionar, mas sem som
+    fonteAudio.connect(processador); processador.connect(mudo); mudo.connect(audioCtx.destination);
     selo("ouvindo", true);
+    return true;
   }
   function pararDeOuvir() {
     querOuvir = false;
-    if (rec) { try { rec.abort(); } catch (_) {} rec = null; }
-    selo("", false);
+    try { if (fonteAudio && processador) fonteAudio.disconnect(processador); } catch (_) {}
+    try { if (processador) processador.disconnect(); if (mudo) mudo.disconnect(); } catch (_) {}
+    processador = null; mudo = null;
+    if (reconhecedor) { try { reconhecedor.remove(); } catch (_) {} reconhecedor = null; }
+    if (cfg.modo === "palavras") selo("", false);
   }
   $("msg").onclick = () => $("msg").classList.remove("ativo");
 
@@ -640,15 +693,25 @@
   let pisoDb = -60, posLetras = 0, inicioLetras = [];
   const letrasPorSegundo = () => 6 + 1.5 * cfg.velocidade; // ritmo 4 = 12 letras por segundo de fala
   function inicioDaPalavra(i) { return inicioLetras[Math.min(i, inicioLetras.length - 1)] || 0; }
-  function prepararSom() {
-    // chamado dentro do toque no botão: o iPhone só libera o áudio depois de um toque
+  let fonteStream = null;
+  function ligarAudio() {
+    // chamado logo no toque num botão: o iPhone só libera o áudio da página depois de um toque
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !stream || !stream.getAudioTracks().length) return false;
+    if (!AC) return;
     try {
       if (!audioCtx) audioCtx = new AC();
       if (audioCtx.state === "suspended") audioCtx.resume();
+    } catch (_) {}
+  }
+  function prepararSom() {
+    // liga o "ouvido" da página ao microfone que está gravando agora
+    if (!stream || !stream.getAudioTracks().length) return false;
+    if (analisador && fonteStream === stream) return true;
+    ligarAudio();
+    if (!audioCtx) return false;
+    try {
       try { fonteAudio && fonteAudio.disconnect(); } catch (_) {}
-      fonteAudio = audioCtx.createMediaStreamSource(stream);
+      fonteAudio = audioCtx.createMediaStreamSource(stream); fonteStream = stream;
       analisador = audioCtx.createAnalyser(); analisador.fftSize = 1024;
       amostra = new Uint8Array(analisador.fftSize);
       fonteAudio.connect(analisador);
@@ -663,14 +726,14 @@
     return 10 * Math.log10(soma / amostra.length + 1e-10);
   }
   async function medirSilencio(ms) {
-    if (!analisador && !prepararSom()) return;
+    if (!prepararSom()) return;
     const niveis = [], fim = performance.now() + ms;
     while (performance.now() < fim) { niveis.push(nivelDb()); await new Promise((r) => setTimeout(r, 50)); }
     niveis.sort((a, b) => a - b);
     if (niveis.length) pisoDb = Math.min(-35, niveis[Math.floor(niveis.length / 2)]);
   }
   function comecarSom() {
-    if (somAtivo || (!analisador && !prepararSom())) return;
+    if (somAtivo || !prepararSom()) return;
     somAtivo = true; somUltimo = 0; falandoAte = 0; silencioDesde = 0; falandoAntes = null;
     posLetras = inicioDaPalavra(pos);
     somQuadro = requestAnimationFrame(passoSom);
@@ -714,9 +777,13 @@
     v.onloadedmetadata = () => ok();
     setTimeout(ok, 2500);
   });
-  async function ligarCamera() {
+  let ligando = null;
+  function ligarCamera() {
+    if (!ligando) ligando = ligarCameraAgora().finally(() => { ligando = null; });
+    return ligando;
+  }
+  async function ligarCameraAgora() {
     pararCamera();
-    analisador = null;
     try {
       stream = await pedirCamera(1920, 1080);
       const v = $("camera");
@@ -738,7 +805,7 @@
     $("camera").classList.toggle("espelho", cfg.frontal);
     return true;
   }
-  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; analisador = null; }
+  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; analisador = null; fonteStream = null; }
   async function manterTelaLigada() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (_) {} }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && $("estudio").classList.contains("aberto")) manterTelaLigada();
@@ -754,7 +821,7 @@
     $("rotulo-bloco").textContent = `Bloco ${blocoAtual + 1} de ${blocos.length}` + (n ? ` · ${n}✓` : "");
     $("bloco-ant").disabled = blocoAtual === 0;
     $("bloco-prox").disabled = blocoAtual >= blocos.length - 1;
-    selo(cfg.modo === "auto" ? "pausado" : "o texto anda quando você falar", false);
+    selo(cfg.modo === "auto" ? "pausado" : cfg.modo === "palavras" && !modelo ? "preparando a voz…" : "o texto anda quando você ler", false);
   }
   $("bloco-ant").onclick = () => irParaBloco(blocoAtual - 1);
   $("bloco-prox").onclick = () => irParaBloco(blocoAtual + 1);
@@ -765,10 +832,12 @@
       if (!confirm("O roteiro está vazio. Abrir a câmera mesmo assim?")) return;
       blocos = [""];
     }
+    ligarAudio();
     $("msg").classList.remove("ativo");
     $("estudio").classList.add("aberto");
     irParaBloco(i);
     manterTelaLigada();
+    if (cfg.modo === "palavras") prepararModelo().catch(() => {});
     if (!stream) await ligarCamera();
   }
   $("btn-abrir").onclick = () => {
@@ -785,7 +854,7 @@
   }
   $("btn-fechar").onclick = fecharEstudio;
   $("btn-virar").onclick = async () => {
-    if (gravando() || contando) return;
+    if (gravando() || contando || ligando) return;
     cfg.frontal = !cfg.frontal; salvarCfg();
     await ligarCamera();
   };
@@ -872,17 +941,34 @@
     contando = false;
   }
 
+  let iniciando = false;
   $("btn-gravar").onclick = async () => {
-    if (contando) return;
+    if (contando || iniciando) return;   // evita dois toques seguidos começarem duas gravações
     if (gravando()) { clearTimeout(pararDepois); gravador.stop(); return; }
-    // O áudio para medir a voz precisa ser ligado aqui, logo no toque (exigência do iPhone).
-    if (cfg.modo === "som" && stream) prepararSom();
+    iniciando = true;
+    try { await comecarGravacao(); } finally { iniciando = false; }
+  };
+  async function comecarGravacao() {
+    // O áudio para ouvir a voz precisa ser ligado aqui, logo no toque (exigência do iPhone).
+    if (cfg.modo !== "auto") ligarAudio();
+    if (ligando) await ligando;                       // a câmera ainda está ligando: espera
     if (!stream && !(await ligarCamera())) return;
+    if (cfg.modo !== "auto") prepararSom();
     if (!window.MediaRecorder) { alert("Este navegador não grava vídeo. Atualize o navegador do celular."); return; }
     $("msg").classList.remove("ativo");
     voltarAoInicio();
-    // Nas palavras, começa a ouvir já na contagem: o reconhecimento leva um instante para ligar.
-    if (cfg.modo === "palavras") comecarAOuvir();
+    if (cfg.modo === "palavras") {
+      if (!modelo) {
+        try { await prepararModelo(); }
+        catch (_) {
+          $("msg").textContent = "Não consegui preparar o reconhecimento de voz. Verifique a internet e tente de novo, " +
+            "ou escolha \"Rola sozinho\". Toque aqui para fechar.";
+          $("msg").classList.add("ativo");
+          return;
+        }
+      }
+      comecarAOuvir(); // já começa a ouvir na contagem
+    }
     const n = +cfg.contagem;
     // No som da voz, mede o barulho do ambiente durante a contagem (fique em silêncio).
     if (cfg.modo === "som") await Promise.all([medirSilencio(n ? n * 1000 - 200 : 400), n ? contagemRegressiva(n) : null]);
@@ -900,7 +986,7 @@
     $("tempo").textContent = "00:00"; $("tempo").classList.add("ativo");
     relogio = setInterval(() => ($("tempo").textContent = mmss((Date.now() - inicio) / 1000)), 250);
     iniciarRolagem();
-  };
+  }
 
   function terminarGravacao() {
     clearInterval(relogio); clearTimeout(pararDepois);
@@ -1008,6 +1094,8 @@
   };
 
   window.__ouvi = ouvi; // usado nos testes automáticos
+  // Já começa a baixar/preparar a voz em português, para estar pronta ao abrir a câmera.
+  if (cfg.modo === "palavras") prepararModelo().catch(() => {});
   window.addEventListener("beforeunload", (e) => {
     if (takes.some((t) => !t.baixado)) { e.preventDefault(); e.returnValue = ""; }
   });
