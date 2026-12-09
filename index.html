@@ -78,19 +78,19 @@
   .estudio { position: fixed; inset: 0; background: #000; color: #fff; display: none;
              overflow: hidden; touch-action: manipulation; z-index: 10; }
   .estudio.aberto { display: block; }
-  .estudio video.camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .estudio video.espelho { transform: scaleX(-1); }
+  .estudio .camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .estudio .espelho { transform: scaleX(-1); }
 
   .prompter { position: absolute; left: 0; right: 0; top: 0;
               height: calc(var(--altura-prompter, 40) * 1vh + env(safe-area-inset-top));
               padding-top: env(safe-area-inset-top);
-              background: linear-gradient(rgba(0,0,0,.78) 0%, rgba(0,0,0,.62) 80%, rgba(0,0,0,0) 100%);
+              background: linear-gradient(rgba(0,0,0,.6) 0%, rgba(0,0,0,.42) 80%, rgba(0,0,0,0) 100%);
               -webkit-mask-image: linear-gradient(transparent 0, #000 12%, #000 82%, transparent 100%);
               mask-image: linear-gradient(transparent 0, #000 12%, #000 82%, transparent 100%); }
   .prompter .rolo { position: relative; height: 100%; overflow-y: scroll; scrollbar-width: none; padding: 0 6vw; }
   .prompter .rolo::-webkit-scrollbar { display: none; }
   .prompter .texto { font-size: var(--fonte, 30px); line-height: 1.45; font-weight: 600;
-                     white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 1px 3px rgba(0,0,0,.7);
+                     white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 10px rgba(0,0,0,.6);
                      padding: calc(var(--altura-prompter, 40) * .22vh) 0 calc(var(--altura-prompter, 40) * 1vh); }
   .texto .p { transition: opacity .25s, color .25s; }
   .texto .p.lida { opacity: .4; }
@@ -108,7 +108,7 @@
            justify-content: space-between; gap: 10px; padding: 12px 16px; }
   .barra.baixo { bottom: 0; padding-bottom: calc(18px + env(safe-area-inset-bottom));
                  background: linear-gradient(transparent, rgba(0,0,0,.55)); }
-  .barra.meio { bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .barra.meio { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 6px; padding-left: 12px; padding-right: 12px; }
   .redondo { width: 46px; height: 46px; border-radius: 50%; border: none; padding: 0; flex: none;
              background: rgba(0,0,0,.45); color: #fff; font-size: 1.1rem;
              display: inline-flex; align-items: center; justify-content: center; }
@@ -116,7 +116,13 @@
   .navbloco { display: flex; align-items: center; gap: 4px; background: rgba(0,0,0,.45);
               border-radius: 999px; padding: 3px; }
   .navbloco .redondo { width: 40px; height: 40px; background: transparent; }
-  .navbloco span { font-size: .9rem; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 92px; text-align: center; }
+  .navbloco span { font-size: .9rem; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 76px; text-align: center; }
+  .lado { display: flex; gap: 6px; flex: none; }
+  @media (max-width: 360px) {
+    .barra.meio .redondo { width: 40px; height: 40px; }
+    .navbloco .redondo { width: 34px; height: 34px; }
+    .navbloco span { min-width: 0; font-size: .8rem; }
+  }
   .grupo { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 104px; }
   .grupo .botoes { display: flex; gap: 8px; }
   .grupo small { font-size: .72rem; opacity: .85; }
@@ -217,6 +223,14 @@
         </select>
       </div>
       <div>
+        <label for="luz">Luz da imagem</label>
+        <select id="luz">
+          <option value="0">Normal</option>
+          <option value="1">Mais clara</option>
+          <option value="2">Bem mais clara</option>
+        </select>
+      </div>
+      <div>
         <label for="contagem">Contagem antes</label>
         <select id="contagem">
           <option value="0">Sem contagem</option>
@@ -268,6 +282,7 @@
 
 <section class="estudio" id="estudio" aria-label="Estúdio de gravação">
   <video class="camera" id="camera" autoplay playsinline muted></video>
+  <canvas class="camera" id="camera-clara" hidden></canvas>
 
   <div class="prompter" id="prompter">
     <div class="rolo" id="rolo"><div class="texto" id="texto"></div></div>
@@ -286,7 +301,10 @@
       <span id="rotulo-bloco"></span>
       <button class="redondo" id="bloco-prox" aria-label="Próximo bloco">▶</button>
     </div>
-    <button class="redondo" id="btn-virar" aria-label="Trocar câmera">⟲</button>
+    <div class="lado">
+      <button class="redondo" id="btn-luz" aria-label="Clarear a imagem">☀</button>
+      <button class="redondo" id="btn-virar" aria-label="Trocar câmera">⟲</button>
+    </div>
   </div>
   <div class="barra baixo">
     <div class="grupo" id="grupo-vel">
@@ -333,7 +351,7 @@
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
   const cfg = Object.assign({ divisao: "blocos", modo: "palavras", parar: true, velocidade: 4, fonte: 32,
-                              altura: "40", contagem: "3", frontal: true }, guardado.cfg);
+                              altura: "40", contagem: "3", frontal: true, luz: "1" }, guardado.cfg);
   const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (cfg.modo === "voz" || cfg.modo === "som") cfg.modo = "palavras"; // versões antigas: agora segue as palavras
   // Onde estão o reconhecedor de voz e o modelo em português (no GitHub Pages).
@@ -361,7 +379,7 @@
     $("divisao").value = cfg.divisao; $("modo").value = cfg.modo; $("parar").checked = cfg.parar;
     $("velocidade").value = cfg.velocidade; $("v-velocidade").textContent = cfg.velocidade;
     $("fonte").value = cfg.fonte; $("v-fonte").textContent = cfg.fonte;
-    $("altura").value = cfg.altura; $("contagem").value = cfg.contagem;
+    $("altura").value = cfg.altura; $("contagem").value = cfg.contagem; $("luz").value = cfg.luz;
     const m = cfg.modo;
     $("rotulo-vel").textContent = (m === "som" ? "Ritmo " : "Velocidade ") + cfg.velocidade;
     $("nome-velocidade").textContent = m === "som" ? "Ritmo da fala" : "Velocidade";
@@ -379,6 +397,7 @@
   $("fonte").oninput = (e) => { cfg.fonte = +e.target.value; mostrarCfg(); };
   $("altura").onchange = (e) => { cfg.altura = e.target.value; mostrarCfg(); };
   $("contagem").onchange = (e) => { cfg.contagem = e.target.value; mostrarCfg(); };
+  $("luz").onchange = (e) => { cfg.luz = e.target.value; mostrarCfg(); };
   mostrarCfg();
 
   // ---------------------------------------------------------------- blocos
@@ -803,13 +822,91 @@
     }
     $("camera").srcObject = stream;
     $("camera").classList.toggle("espelho", cfg.frontal);
+    $("camera-clara").classList.toggle("espelho", cfg.frontal);
+    aplicarLuz();
     return true;
   }
-  function pararCamera() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; analisador = null; fonteStream = null; }
+  function pararCamera() { cancelAnimationFrame(luzQuadro); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; analisador = null; fonteStream = null; }
   async function manterTelaLigada() { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (_) {} }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && $("estudio").classList.contains("aberto")) manterTelaLigada();
   });
+
+  // ---------------------------------------------------------------- clarear a imagem
+  // Cada quadro da câmera passa por um filtro (WebGL) que clareia as sombras sem estourar o rosto.
+  // O que aparece na tela é o mesmo que fica gravado. "Normal" usa a câmera direto, sem filtro.
+  const LUZ = [null, { gama: 1.3, ganho: 1.05 }, { gama: 1.65, ganho: 1.1 }];
+  const NOME_LUZ = ["imagem normal", "imagem mais clara", "imagem bem mais clara"];
+  let gl = null, uGama = null, uGanho = null, luzQuadro = 0, luzTrilha = null, filtroFalhou = false;
+  function prepararFiltro() {
+    if (gl) return true;
+    if (filtroFalhou) return false;
+    try {
+      const tela = $("camera-clara");
+      if (!tela.captureStream) throw new Error("sem captureStream");
+      gl = tela.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
+      if (!gl) throw new Error("sem webgl");
+      const sombra = (tipo, fonte) => { const x = gl.createShader(tipo); gl.shaderSource(x, fonte); gl.compileShader(x); return x; };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sombra(gl.VERTEX_SHADER,
+        "attribute vec2 p; varying vec2 t; void main() { t = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }"));
+      gl.attachShader(prog, sombra(gl.FRAGMENT_SHADER,
+        "precision mediump float; uniform sampler2D img; uniform float gama, ganho; varying vec2 t;" +
+        "void main() { vec3 c = texture2D(img, t).rgb; gl_FragColor = vec4(min(pow(c, vec3(1. / gama)) * ganho, 1.), 1.); }"));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("filtro não compilou");
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const a = gl.getAttribLocation(prog, "p");
+      gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      uGama = gl.getUniformLocation(prog, "gama"); uGanho = gl.getUniformLocation(prog, "ganho");
+      return true;
+    } catch (e) {
+      console.warn("Sem filtro de luz:", e.message);
+      gl = null; filtroFalhou = true; return false;
+    }
+  }
+  function desenharQuadro() {
+    const v = $("camera"), tela = $("camera-clara");
+    if (v.videoWidth && v.readyState >= 2) {
+      if (tela.width !== v.videoWidth || tela.height !== v.videoHeight) {
+        tela.width = v.videoWidth; tela.height = v.videoHeight; gl.viewport(0, 0, tela.width, tela.height);
+      }
+      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } catch (_) {}
+    }
+    luzQuadro = requestAnimationFrame(desenharQuadro);
+  }
+  // No iPhone (Safari 17+) dá para pedir mais exposição à própria câmera: imagem mais limpa que só o filtro.
+  function exposicao(n) {
+    const t = stream && stream.getVideoTracks()[0];
+    const c = t && t.getCapabilities && t.getCapabilities().exposureCompensation;
+    if (c && c.max > 0) t.applyConstraints({ advanced: [{ exposureCompensation: Math.min(c.max, n * 0.5) }] }).catch(() => {});
+  }
+  function aplicarLuz() {
+    cancelAnimationFrame(luzQuadro);
+    const nivel = LUZ[+cfg.luz];
+    const usar = !!nivel && !!stream && prepararFiltro();
+    $("camera-clara").hidden = !usar;
+    $("camera").style.opacity = usar ? 0 : 1;   // o vídeo continua tocando por baixo, invisível
+    if (usar) { gl.uniform1f(uGama, nivel.gama); gl.uniform1f(uGanho, nivel.ganho); desenharQuadro(); }
+    exposicao(+cfg.luz);
+  }
+  // O que vai para a gravação: a imagem clareada (se o filtro está ligado) e o som do microfone.
+  function fonteDaGravacao() {
+    if ($("camera-clara").hidden) return stream;
+    if (!luzTrilha || luzTrilha.readyState === "ended") luzTrilha = $("camera-clara").captureStream(30).getVideoTracks()[0];
+    return new MediaStream([luzTrilha, ...stream.getAudioTracks()]);
+  }
+  $("btn-luz").onclick = () => {
+    if (gravando() || contando) return;
+    cfg.luz = String((+cfg.luz + 1) % LUZ.length); mostrarCfg(); aplicarLuz();
+    selo(NOME_LUZ[+cfg.luz], false);
+    if (filtroFalhou && +cfg.luz) selo("este celular não deixou clarear", false);
+  };
 
   function irParaBloco(i) {
     if (gravando() || contando) return;
@@ -818,7 +915,7 @@
     voltarAoInicio();
     const n = tomadasDo(blocoAtual).length;
     $("navbloco").style.visibility = blocos.length < 2 ? "hidden" : "visible";
-    $("rotulo-bloco").textContent = `Bloco ${blocoAtual + 1} de ${blocos.length}` + (n ? ` · ${n}✓` : "");
+    $("rotulo-bloco").textContent = `Bloco ${blocoAtual + 1}/${blocos.length}` + (n ? ` · ${n}✓` : "");
     $("bloco-ant").disabled = blocoAtual === 0;
     $("bloco-prox").disabled = blocoAtual >= blocos.length - 1;
     selo(cfg.modo === "auto" ? "pausado" : cfg.modo === "palavras" && !modelo ? "preparando a voz…" : "o texto anda quando você ler", false);
@@ -977,7 +1074,7 @@
 
     const tipo = formatoSuportado();
     pedacos = [];
-    gravador = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 8_000_000 }, tipo ? { mimeType: tipo } : {}));
+    gravador = new MediaRecorder(fonteDaGravacao(), Object.assign({ videoBitsPerSecond: 8_000_000 }, tipo ? { mimeType: tipo } : {}));
     gravador.ondataavailable = (e) => e.data.size && pedacos.push(e.data);
     gravador.onstop = terminarGravacao;
     gravador.start(500);
