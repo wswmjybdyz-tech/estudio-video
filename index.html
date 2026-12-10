@@ -157,6 +157,14 @@
   .leitura .acoes button { padding: 14px; font-size: 1rem; border: none; background: rgba(255,255,255,.16); color: #fff; }
   .leitura .acoes button:disabled { opacity: .35; }
   .leitura .acoes .forte { grid-column: 1 / -1; background: #e53935; color: #fff; font-weight: 700; font-size: 1.1rem; }
+  .salvar { position: fixed; inset: 0; z-index: 30; display: none; align-items: flex-end; justify-content: center;
+            background: rgba(0,0,0,.55); }
+  .salvar.aberto { display: flex; }
+  .salvar .folha { background: var(--cartao); color: var(--texto); width: 100%; max-width: 520px; max-height: 85vh;
+                   overflow-y: auto; border-radius: 16px 16px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .salvar .folha button { width: 100%; margin-top: 8px; padding: 14px; font-size: 1rem; }
+  .salvar .folha button.feito { background: #e7f4ec; border-color: #bfe3cc; color: var(--ok); }
+  .salvar .erro { color: var(--perigo); font-size: .85rem; margin-top: 8px; }
   .revisao { position: fixed; inset: 0; background: #000; color: #fff; z-index: 20; display: none;
              flex-direction: column; padding-top: env(safe-area-inset-top); }
   .revisao.aberto { display: flex; }
@@ -307,7 +315,11 @@
       <b>Para juntar</b>
       Os vídeos são baixados na ordem dos blocos. No Instagram, toque em <b class="ok">+</b> →
       <b class="ok">Reel</b> e selecione os vídeos na mesma ordem (1, 2, 3…): ele junta tudo num vídeo só.
-      Os vídeos ficam só nesta tela até você fechar a página. Baixe antes de sair.
+      Os vídeos ficam guardados só neste celular (nada vai para a internet), mesmo se a página
+      fechar, até você excluir.
+    </div>
+    <div class="linha" style="margin-top:10px">
+      <button id="btn-apagar-tudo" hidden>Apagar todos os vídeos deste celular</button>
     </div>
   </div>
 </main>
@@ -375,6 +387,16 @@
     <button id="leitura-fechar" style="grid-column: 1 / -1">Fechar</button>
   </div>
   <input type="file" id="arquivo-camera" accept="video/*" capture="user" hidden>
+</section>
+
+<section class="salvar" id="salvar" aria-label="Salvar no celular">
+  <div class="folha">
+    <div class="tema">Salvar no celular</div>
+    <p class="meta" id="salvar-texto">Toque em cada vídeo, na ordem, e escolha <b>Salvar Vídeo</b>.</p>
+    <div id="salvar-lista"></div>
+    <p class="erro" id="salvar-erro" hidden></p>
+    <button id="salvar-fechar">Fechar</button>
+  </div>
 </section>
 
 <section class="revisao" id="revisao" aria-label="Assistir tomada">
@@ -466,6 +488,57 @@
   const escolhidos = {};  // bloco -> id da tomada escolhida
   let proximoId = 1;
 
+  // ---------------------------------------------------------------- guardar no próprio celular
+  // Cada tomada fica guardada no navegador deste celular (nada vai para a internet) até você
+  // excluir. Assim, se a página fechar antes de baixar, os vídeos continuam aqui.
+  let banco = null;
+  function abrirBanco() {
+    if (!banco) {
+      banco = new Promise((ok, erro) => {
+        if (!window.indexedDB) return erro(new Error("sem IndexedDB"));
+        const r = indexedDB.open("estudio-videos", 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore("videos"); r.result.createObjectStore("dados", { keyPath: "id" }); };
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => erro(r.error);
+      });
+    }
+    return banco;
+  }
+  async function noBanco(modo, fazer) {
+    const db = await abrirBanco();
+    return new Promise((ok, erro) => {
+      const tx = db.transaction(["videos", "dados"], modo);
+      const pedidos = fazer(tx.objectStore("videos"), tx.objectStore("dados"));
+      tx.oncomplete = () => ok(pedidos && pedidos.map((r) => r.result));
+      tx.onerror = tx.onabort = () => erro(tx.error || new Error("falhou"));
+    });
+  }
+  const dadosDe = (t) => ({ id: t.id, bloco: t.bloco, numero: t.numero, nome: t.nome, duracao: t.duracao, baixado: !!t.baixado, tipo: t.blob.type });
+  function guardarNoCelular(t) {
+    return noBanco("readwrite", (v, d) => { v.put(t.blob, t.id); d.put(dadosDe(t)); })
+      .then(() => { t.guardada = true; })
+      .catch((e) => console.warn("Não consegui guardar a tomada no celular:", e && e.message));
+  }
+  function atualizarNoCelular(t) { if (t.guardada) noBanco("readwrite", (v, d) => { d.put(dadosDe(t)); }).catch(() => {}); }
+  function apagarDoCelular(id) { return noBanco("readwrite", (v, d) => { v.delete(id); d.delete(id); }).catch(() => {}); }
+  function salvarEscolhidos() { try { localStorage.setItem("estudio-escolhidos", JSON.stringify(escolhidos)); } catch (_) {} }
+  async function recuperarDoCelular() {
+    try {
+      const [dados, chaves, videos] = await noBanco("readonly", (v, d) => [d.getAll(), v.getAllKeys(), v.getAll()]);
+      const blobDe = new Map(chaves.map((k, i) => [k, videos[i]]));
+      let n = 0;
+      for (const x of dados.sort((a, b) => a.id - b.id)) {
+        const blob = blobDe.get(x.id);
+        if (!blob || takes.some((t) => t.id === x.id)) continue;
+        takes.push(Object.assign({}, x, { blob, url: URL.createObjectURL(blob), guardada: true }));
+        proximoId = Math.max(proximoId, x.id + 1);
+        n++;
+      }
+      try { Object.assign(escolhidos, JSON.parse(localStorage.getItem("estudio-escolhidos") || "{}")); } catch (_) {}
+      return n;
+    } catch (e) { console.warn("Não consegui ler os vídeos guardados:", e && e.message); return 0; }
+  }
+
   const tomadasDo = (b) => takes.filter((t) => t.bloco === b).sort((x, y) => x.numero - y.numero);
   function escolhidaDo(b) {
     const lista = tomadasDo(b);
@@ -497,6 +570,7 @@
     const baixar = $("btn-baixar-todos");
     baixar.hidden = !takes.length;
     baixar.textContent = umSo ? "Baixar a escolhida" : `Baixar os escolhidos, em ordem (${prontos})`;
+    $("btn-apagar-tudo").hidden = !takes.length;
 
     blocos.forEach((texto, i) => {
       const tomadas = tomadasDo(i), escolhida = escolhidaDo(i), seg = segundos(texto);
@@ -1156,7 +1230,7 @@
     $("tempo").classList.remove("ativo");
     const tipo = gravador.mimeType || pedacos[0]?.type || "video/webm";
     gravador = null;
-    const blob = new Blob(pedacos, { type: tipo });
+    const blob = new Blob(pedacos, { type: tipo.split(";")[0] });
     guardarTomada(blob, (Date.now() - inicio) / 1000, blocoAtual);
   }
   function guardarTomada(blob, duracao, bloco) {
@@ -1169,6 +1243,7 @@
       : `${SESSAO}-video-tomada-${numero}.${ext}`;
     const take = { id: proximoId++, bloco, numero, blob, nome, url: URL.createObjectURL(blob), duracao };
     takes.push(take);
+    guardarNoCelular(take);
     desenharBlocos();
     abrirRevisao(take, true);
   }
@@ -1241,7 +1316,7 @@
 
   $("rev-usar").onclick = () => {
     const t = takeAtual;
-    escolhidos[t.bloco] = t.id;
+    escolhidos[t.bloco] = t.id; salvarEscolhidos();
     fecharRevisao();
     desenharBlocos();
     if (!aposGravar) return;
@@ -1262,20 +1337,33 @@
     if (!t.baixado && !confirm("Excluir esta tomada? Ela ainda não foi baixada.")) return;
     URL.revokeObjectURL(t.url);
     takes.splice(takes.indexOf(t), 1);
-    if (escolhidos[t.bloco] === t.id) delete escolhidos[t.bloco];
+    apagarDoCelular(t.id);
+    if (escolhidos[t.bloco] === t.id) { delete escolhidos[t.bloco]; salvarEscolhidos(); }
     fecharRevisao();
     desenharBlocos();
     if (aposGravar) gravarBloco(t.bloco); // volta para gravar o mesmo bloco
   };
 
+  // "video/mp4;codecs=avc1,mp4a" -> "video/mp4": o iPhone só oferece "Salvar Vídeo" com o tipo simples
+  const tipoSimples = (t) => (t.blob.type || "").split(";")[0].trim() || (t.nome.endsWith(".mov") ? "video/quicktime" : "video/mp4");
+  const arquivoDe = (t) => new File([t.blob], t.nome, { type: tipoSimples(t) });
+  function marcarBaixados(lista) { lista.forEach((t) => { t.baixado = true; atualizarNoCelular(t); }); desenharBlocos(); }
+  async function compartilhar(lista) {
+    const arquivos = lista.map(arquivoDe);
+    if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: arquivos })) {
+      const e = new Error("este navegador não deixa salvar vídeos daqui"); e.name = "SemCompartilhar"; throw e;
+    }
+    await navigator.share({ files: arquivos });
+  }
   async function baixar(lista) {
     if (!lista.length) return;
-    // No iPhone, o menu de compartilhar tem "Salvar Vídeos", que manda direto para o app Fotos.
+    // No iPhone, o menu de compartilhar tem "Salvar Vídeo(s)", que manda direto para o app Fotos.
     if (ehIphone) {
-      const arquivos = lista.map((t) => new File([t.blob], t.nome, { type: t.blob.type || "video/mp4" }));
-      if (navigator.canShare && navigator.canShare({ files: arquivos })) {
-        try { await navigator.share({ files: arquivos }); lista.forEach((t) => (t.baixado = true)); desenharBlocos(); return; }
-        catch (e) { if (e.name === "AbortError") return; }
+      try { await compartilhar(lista); marcarBaixados(lista); return; }
+      catch (e) {
+        if (e.name === "AbortError") return;       // você fechou o menu
+        abrirSalvarUmPorUm(lista, e);               // não deu de uma vez: um por um, cada um com seu toque
+        return;
       }
     }
     // No Android, baixa um por um, na ordem (ficam em Downloads e aparecem na Galeria).
@@ -1283,11 +1371,55 @@
       const a = document.createElement("a");
       a.href = t.url; a.download = t.nome;
       document.body.appendChild(a); a.click(); a.remove();
-      t.baixado = true;
       if (lista.length > 1) await new Promise((r) => setTimeout(r, 900));
     }
-    desenharBlocos();
+    marcarBaixados(lista);
   }
+  function explicarErro(e) {
+    if (!e) return "";
+    if (e.name === "SemCompartilhar")
+      return "Este jeito de abrir a página não deixa salvar vídeos. Abra o endereço no Safari (não pelo ícone da tela de início) e tente de novo: os vídeos continuam guardados.";
+    if (e.name === "NotAllowedError")
+      return "O iPhone não deixou abrir o menu de salvar. Toque de novo no vídeo da lista.";
+    return "O iPhone recusou: " + (e.message || e.name);
+  }
+  function abrirSalvarUmPorUm(lista, erro) {
+    const caixa = $("salvar-lista");
+    caixa.textContent = "";
+    const mostrarErro = (e) => { $("salvar-erro").textContent = explicarErro(e); $("salvar-erro").hidden = !e; };
+    mostrarErro(lista.length > 1 && erro && erro.name !== "SemCompartilhar" ? null : erro);
+    $("salvar-texto").innerHTML = lista.length > 1
+      ? "Não deu para salvar todos de uma vez. Toque em cada vídeo, na ordem, e escolha <b>Salvar Vídeo</b>."
+      : "Toque no vídeo e escolha <b>Salvar Vídeo</b>.";
+    for (const t of lista) {
+      const b = document.createElement("button");
+      const rotulo = (blocos.length > 1 ? `Bloco ${t.bloco + 1} · ` : "") + `Tomada ${t.numero}`;
+      const pronto = () => { b.textContent = "✓ " + rotulo + " salvo"; b.className = "feito"; };
+      b.textContent = "Salvar " + rotulo; b.className = "principal";
+      if (t.baixado) pronto();
+      b.onclick = async () => {
+        try { await compartilhar([t]); marcarBaixados([t]); pronto(); mostrarErro(null); }
+        catch (e) {
+          if (e.name === "AbortError") return;
+          if (e.name === "SemCompartilhar" || !ehIphone) {   // último recurso: baixar como arquivo
+            const a = document.createElement("a"); a.href = t.url; a.download = t.nome;
+            document.body.appendChild(a); a.click(); a.remove();
+          }
+          mostrarErro(e);
+        }
+      };
+      caixa.appendChild(b);
+    }
+    $("salvar").classList.add("aberto");
+  }
+  $("salvar-fechar").onclick = () => $("salvar").classList.remove("aberto");
+  $("btn-apagar-tudo").onclick = async () => {
+    const faltam = takes.filter((t) => !t.baixado).length;
+    if (!confirm(faltam ? `Apagar todos os vídeos? ${faltam} ${faltam === 1 ? "ainda não foi baixado" : "ainda não foram baixados"}.` : "Apagar todos os vídeos deste celular?")) return;
+    for (const t of takes.splice(0)) { URL.revokeObjectURL(t.url); await apagarDoCelular(t.id); }
+    for (const k of Object.keys(escolhidos)) delete escolhidos[k];
+    salvarEscolhidos(); desenharBlocos();
+  };
   $("btn-baixar-todos").onclick = () => {
     const lista = blocos.map((_, i) => escolhidaDo(i)).filter(Boolean);
     const falta = blocos.map((_, i) => i).filter((i) => !escolhidaDo(i)).map((i) => i + 1);
@@ -1296,11 +1428,19 @@
     baixar(lista);
   };
 
+  // Vídeos gravados antes (a página fechou, recarregou ou o celular desligou a tela): estão guardados.
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (_) {}
+  recuperarDoCelular().then((n) => {
+    if (!n) return;
+    desenharBlocos();
+    $("resumo-blocos").textContent = `${n} ${n === 1 ? "vídeo guardado" : "vídeos guardados"} neste celular. ` + $("resumo-blocos").textContent;
+  });
+
   window.__ouvi = ouvi; // usado nos testes automáticos
   // Já começa a baixar/preparar a voz em português, para estar pronta ao abrir a câmera.
   if (cfg.modo === "palavras" && !nativa()) prepararModelo().catch(() => {});
   window.addEventListener("beforeunload", (e) => {
-    if (takes.some((t) => !t.baixado)) { e.preventDefault(); e.returnValue = ""; }
+    if (takes.some((t) => !t.baixado && !t.guardada)) { e.preventDefault(); e.returnValue = ""; }
   });
 })();
 </script>
