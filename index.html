@@ -322,6 +322,12 @@
       <button id="btn-apagar-tudo" hidden>Apagar todos os vídeos deste celular</button>
     </div>
   </div>
+  <div class="aviso" id="aviso-icone" hidden>
+    Você abriu pelo <b>ícone da tela de início</b>. Nesse modo o iPhone às vezes não deixa salvar
+    os vídeos. Para gravar com segurança, abra <b>wswmjybdyz-tech.github.io/estudio-video</b> no Safari.
+    (Os vídeos gravados aqui não aparecem lá: salve-os antes.)
+  </div>
+  <p class="meta" style="text-align:center;margin:18px 0 0">versão 10/12 · 4</p>
 </main>
 
 <section class="estudio" id="estudio" aria-label="Estúdio de gravação">
@@ -423,6 +429,10 @@
   if (!cfg.v) { cfg.luz = "0"; cfg.v = 2; }
   const nativa = () => cfg.camera === "iphone";
   const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // Aberto pelo ícone da tela de início: no iPhone esse modo tem falhas conhecidas para salvar arquivos,
+  // e os vídeos guardados nele não aparecem no Safari (e vice-versa).
+  const naTelaInicio = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  const megas = (t) => Math.max(1, Math.round(t.blob.size / 1048576));
   if (cfg.modo === "voz" || cfg.modo === "som") cfg.modo = "palavras"; // versões antigas: agora segue as palavras
   // Onde estão o reconhecedor de voz e o modelo em português (no GitHub Pages).
   const BASE = PAINEL ? "https://wswmjybdyz-tech.github.io/estudio-video/" : "./";
@@ -444,6 +454,7 @@
   }
   if (!$("roteiro").value.trim() && guardado.roteiro) $("roteiro").value = guardado.roteiro;
   if (!window.isSecureContext || !navigator.mediaDevices) $("aviso-https").hidden = false;
+  if (ehIphone && naTelaInicio && !PAINEL) $("aviso-icone").hidden = false;
 
   function mostrarCfg() {
     $("divisao").value = cfg.divisao; $("modo").value = cfg.modo; $("parar").checked = cfg.parar;
@@ -1212,7 +1223,7 @@
 
     const tipo = formatoSuportado();
     pedacos = [];
-    gravador = new MediaRecorder(fonteDaGravacao(), Object.assign({ videoBitsPerSecond: 8_000_000 }, tipo ? { mimeType: tipo } : {}));
+    gravador = new MediaRecorder(fonteDaGravacao(), Object.assign({ videoBitsPerSecond: 4_000_000 }, tipo ? { mimeType: tipo } : {}));
     gravador.ondataavailable = (e) => e.data.size && pedacos.push(e.data);
     gravador.onstop = terminarGravacao;
     gravador.start(500);
@@ -1306,7 +1317,7 @@
     $("rev-fechar").textContent = depoisDeGravar ? "Fechar câmera" : "Voltar";
     $("revisao").classList.add("aberto");
     const v = $("video-revisao"), base = $("info-take").textContent;
-    v.onloadedmetadata = () => { if (v.videoWidth) $("info-take").textContent = `${base} · ${v.videoWidth}×${v.videoHeight}`; };
+    v.onloadedmetadata = () => { if (v.videoWidth) $("info-take").textContent = `${base} · ${v.videoWidth}×${v.videoHeight} · ${megas(take)} MB`; };
     v.play().catch(() => {});
   }
   function fecharRevisao() {
@@ -1375,18 +1386,23 @@
     }
     marcarBaixados(lista);
   }
-  function explicarErro(e) {
+  function explicarErro(e, lista) {
     if (!e) return "";
+    const grande = (lista || []).some((t) => t.blob.size > 80 * 1048576);
+    const ondeAbrir = naTelaInicio
+      ? " Aberto pelo ícone da tela de início, o iPhone não tem outro jeito de salvar: para as próximas gravações, abra o endereço no Safari."
+      : " Se continuar, use \"Baixar como arquivo\": ele vai para o app Arquivos → Downloads, e de lá você toca em compartilhar → Salvar Vídeo.";
     if (e.name === "SemCompartilhar")
-      return "Este jeito de abrir a página não deixa salvar vídeos. Abra o endereço no Safari (não pelo ícone da tela de início) e tente de novo: os vídeos continuam guardados.";
+      return "Este navegador não abre o menu de salvar vídeos." + ondeAbrir;
     if (e.name === "NotAllowedError")
-      return "O iPhone não deixou abrir o menu de salvar. Toque de novo no vídeo da lista.";
-    return "O iPhone recusou: " + (e.message || e.name);
+      return (grande ? "O vídeo é grande demais para o menu de salvar do iPhone. " : "O iPhone não deixou abrir o menu de salvar. Toque de novo no botão do vídeo.") +
+        ondeAbrir + ` (detalhe: ${e.message || e.name})`;
+    return "O iPhone recusou: " + (e.message || e.name) + "." + ondeAbrir;
   }
   function abrirSalvarUmPorUm(lista, erro) {
     const caixa = $("salvar-lista");
     caixa.textContent = "";
-    const mostrarErro = (e) => { $("salvar-erro").textContent = explicarErro(e); $("salvar-erro").hidden = !e; };
+    const mostrarErro = (e, quais) => { $("salvar-erro").textContent = explicarErro(e, quais || lista); $("salvar-erro").hidden = !e; };
     mostrarErro(lista.length > 1 && erro && erro.name !== "SemCompartilhar" ? null : erro);
     $("salvar-texto").innerHTML = lista.length > 1
       ? "Não deu para salvar todos de uma vez. Toque em cada vídeo, na ordem, e escolha <b>Salvar Vídeo</b>."
@@ -1395,7 +1411,7 @@
       const b = document.createElement("button");
       const rotulo = (blocos.length > 1 ? `Bloco ${t.bloco + 1} · ` : "") + `Tomada ${t.numero}`;
       const pronto = () => { b.textContent = "✓ " + rotulo + " salvo"; b.className = "feito"; };
-      b.textContent = "Salvar " + rotulo; b.className = "principal";
+      b.textContent = `Salvar ${rotulo} (${megas(t)} MB)`; b.className = "principal";
       if (t.baixado) pronto();
       b.onclick = async () => {
         try { await compartilhar([t]); marcarBaixados([t]); pronto(); mostrarErro(null); }
@@ -1405,10 +1421,20 @@
             const a = document.createElement("a"); a.href = t.url; a.download = t.nome;
             document.body.appendChild(a); a.click(); a.remove();
           }
-          mostrarErro(e);
+          mostrarErro(e, [t]);
         }
       };
       caixa.appendChild(b);
+      if (!naTelaInicio) {
+        const arq = document.createElement("button");
+        arq.textContent = `Baixar como arquivo (${megas(t)} MB)`;
+        arq.onclick = () => {
+          const a = document.createElement("a"); a.href = t.url; a.download = t.nome;
+          document.body.appendChild(a); a.click(); a.remove();
+          marcarBaixados([t]); pronto();
+        };
+        caixa.appendChild(arq);
+      }
     }
     $("salvar").classList.add("aberto");
   }
