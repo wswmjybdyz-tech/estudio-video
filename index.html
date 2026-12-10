@@ -249,6 +249,10 @@
           <option value="2">Bem mais clara</option>
         </select>
       </div>
+      <div class="inteira so-app">
+        <label class="check"><input type="checkbox" id="espelhar">
+          <span>Espelhar a câmera da frente no vídeo (como no iPhone)</span></label>
+      </div>
       <div class="so-app">
         <label for="contagem">Contagem antes</label>
         <select id="contagem">
@@ -280,6 +284,8 @@
       da frente e a estabilização. O texto não aparece enquanto grava: o bloco fica grande na tela antes,
       você lê, toca em gravar e fala (blocos de ~10 s dá para falar de memória). Depois o vídeo volta
       para cá para assistir, escolher e baixar.
+      Para o vídeo sair espelhado (como você se vê na tela), ligue no iPhone:
+      <b class="ok">Ajustes → Câmera → Espelhar Câmera Frontal</b>.
     </div>
     <div class="dica" id="dica-auto" hidden>
       <b>Rolando sozinho</b>
@@ -390,7 +396,7 @@
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
   const cfg = Object.assign({ divisao: "blocos", modo: "palavras", parar: true, velocidade: 4, fonte: 32,
-                              altura: "40", contagem: "3", frontal: true, luz: "0", camera: "app" }, guardado.cfg);
+                              altura: "40", contagem: "3", frontal: true, luz: "0", camera: "app", espelhar: true }, guardado.cfg);
   // versão 2: o filtro de luz deixa de vir ligado (podia distorcer a imagem no iPhone)
   if (!cfg.v) { cfg.luz = "0"; cfg.v = 2; }
   const nativa = () => cfg.camera === "iphone";
@@ -422,7 +428,7 @@
     $("velocidade").value = cfg.velocidade; $("v-velocidade").textContent = cfg.velocidade;
     $("fonte").value = cfg.fonte; $("v-fonte").textContent = cfg.fonte;
     $("altura").value = cfg.altura; $("contagem").value = cfg.contagem; $("luz").value = cfg.luz;
-    $("camera-tipo").value = cfg.camera;
+    $("camera-tipo").value = cfg.camera; $("espelhar").checked = cfg.espelhar;
     document.querySelectorAll(".so-app").forEach((el) => (el.hidden = nativa()));
     $("dica-nativa").hidden = !nativa();
     $("btn-abrir").textContent = nativa() ? "Começar a gravar" : "Abrir câmera";
@@ -444,6 +450,7 @@
   $("altura").onchange = (e) => { cfg.altura = e.target.value; mostrarCfg(); };
   $("contagem").onchange = (e) => { cfg.contagem = e.target.value; mostrarCfg(); };
   $("luz").onchange = (e) => { cfg.luz = e.target.value; mostrarCfg(); };
+  $("espelhar").onchange = (e) => { cfg.espelhar = e.target.checked; mostrarCfg(); };
   $("camera-tipo").onchange = (e) => { cfg.camera = e.target.value; mostrarCfg(); if (!nativa() && cfg.modo === "palavras") prepararModelo().catch(() => {}); };
   mostrarCfg();
 
@@ -884,7 +891,7 @@
   // O que aparece na tela é o mesmo que fica gravado. "Normal" usa a câmera direto, sem filtro.
   const LUZ = [null, { gama: 1.3, ganho: 1.05 }, { gama: 1.65, ganho: 1.1 }];
   const NOME_LUZ = ["imagem normal", "imagem mais clara", "imagem bem mais clara"];
-  let gl = null, uGama = null, uGanho = null, luzQuadro = 0, luzTrilha = null, filtroFalhou = false;
+  let gl = null, uGama = null, uGanho = null, uEspelho = null, luzQuadro = 0, luzTrilha = null, filtroFalhou = false;
   function prepararFiltro() {
     if (gl) return true;
     if (filtroFalhou) return false;
@@ -898,8 +905,8 @@
       gl.attachShader(prog, sombra(gl.VERTEX_SHADER,
         "attribute vec2 p; varying vec2 t; void main() { t = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }"));
       gl.attachShader(prog, sombra(gl.FRAGMENT_SHADER,
-        "precision mediump float; uniform sampler2D img; uniform float gama, ganho; varying vec2 t;" +
-        "void main() { vec3 c = texture2D(img, t).rgb; gl_FragColor = vec4(min(pow(c, vec3(1. / gama)) * ganho, 1.), 1.); }"));
+        "precision mediump float; uniform sampler2D img; uniform float gama, ganho, espelho; varying vec2 t;" +
+        "void main() { vec3 c = texture2D(img, vec2(espelho > .5 ? 1. - t.x : t.x, t.y)).rgb; gl_FragColor = vec4(min(pow(c, vec3(1. / gama)) * ganho, 1.), 1.); }"));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("filtro não compilou");
       gl.useProgram(prog);
@@ -911,6 +918,7 @@
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
                             [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       uGama = gl.getUniformLocation(prog, "gama"); uGanho = gl.getUniformLocation(prog, "ganho");
+      uEspelho = gl.getUniformLocation(prog, "espelho");
       return true;
     } catch (e) {
       console.warn("Sem filtro de luz:", e.message);
@@ -935,11 +943,19 @@
   }
   function aplicarLuz() {
     cancelAnimationFrame(luzQuadro);
-    const nivel = LUZ[+cfg.luz];
-    const usar = !!nivel && !!stream && prepararFiltro();
+    const nivel = LUZ[+cfg.luz] || { gama: 1, ganho: 1 };
+    // Câmera da frente espelhada, como a opção "Espelhar Câmera Frontal" do iPhone: o vídeo
+    // gravado sai igual ao que você vê na tela (sem isso, sai invertido em relação ao espelho).
+    const espelhar = cfg.frontal && cfg.espelhar;
+    const usar = (+cfg.luz > 0 || espelhar) && !!stream && prepararFiltro();
     $("camera-clara").hidden = !usar;
     $("camera").style.opacity = usar ? 0 : 1;   // o vídeo continua tocando por baixo, invisível
-    if (usar) { gl.uniform1f(uGama, nivel.gama); gl.uniform1f(uGanho, nivel.ganho); desenharQuadro(); }
+    // na tela, a câmera da frente aparece sempre como espelho
+    $("camera-clara").classList.toggle("espelho", cfg.frontal && !espelhar);
+    if (usar) {
+      gl.uniform1f(uGama, nivel.gama); gl.uniform1f(uGanho, nivel.ganho); gl.uniform1f(uEspelho, espelhar ? 1 : 0);
+      desenharQuadro();
+    }
     exposicao(+cfg.luz);
   }
   // O que vai para a gravação: a imagem clareada (se o filtro está ligado) e o som do microfone.
