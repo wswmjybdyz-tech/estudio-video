@@ -145,6 +145,18 @@
   .msg.ativo { display: block; }
 
   /* ---------- assistir uma tomada ---------- */
+  .leitura { position: fixed; inset: 0; background: #111; color: #fff; z-index: 15; display: none;
+             flex-direction: column; padding-top: env(safe-area-inset-top); }
+  .leitura.aberto { display: flex; }
+  .leitura .info { text-align: center; font-size: .85rem; opacity: .8; padding: 12px 16px 0; }
+  .leitura .texto-bloco { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 6vw; font-size: var(--fonte, 30px);
+                          line-height: 1.45; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .leitura .dica-leitura { font-size: .85rem; opacity: .75; padding: 0 16px; text-align: center; }
+  .leitura .acoes { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); display: grid;
+                    grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+  .leitura .acoes button { padding: 14px; font-size: 1rem; border: none; background: rgba(255,255,255,.16); color: #fff; }
+  .leitura .acoes button:disabled { opacity: .35; }
+  .leitura .acoes .forte { grid-column: 1 / -1; background: #e53935; color: #fff; font-weight: 700; font-size: 1.1rem; }
   .revisao { position: fixed; inset: 0; background: #000; color: #fff; z-index: 20; display: none;
              flex-direction: column; padding-top: env(safe-area-inset-top); }
   .revisao.aberto { display: flex; }
@@ -196,6 +208,13 @@
         </select>
       </div>
       <div class="inteira">
+        <label for="camera-tipo">Câmera</label>
+        <select id="camera-tipo">
+          <option value="app">Do app (texto na tela)</option>
+          <option value="iphone">Do celular (imagem melhor)</option>
+        </select>
+      </div>
+      <div class="inteira so-app">
         <label for="modo">Como o texto anda</label>
         <select id="modo">
           <option value="palavras">Segue as palavras que eu leio</option>
@@ -214,7 +233,7 @@
         <label for="fonte">Tamanho da letra: <b id="v-fonte"></b></label>
         <input type="range" id="fonte" min="20" max="56" step="2">
       </div>
-      <div>
+      <div class="so-app">
         <label for="altura">Altura do texto</label>
         <select id="altura">
           <option value="30">Pequena</option>
@@ -222,7 +241,7 @@
           <option value="55">Grande</option>
         </select>
       </div>
-      <div>
+      <div class="so-app">
         <label for="luz">Luz da imagem</label>
         <select id="luz">
           <option value="0">Normal</option>
@@ -230,7 +249,7 @@
           <option value="2">Bem mais clara</option>
         </select>
       </div>
-      <div>
+      <div class="so-app">
         <label for="contagem">Contagem antes</label>
         <select id="contagem">
           <option value="0">Sem contagem</option>
@@ -254,6 +273,13 @@
       baixa a voz em português (31 MB, melhor no Wi-Fi) e depois funciona até sem internet.
       Nomes estrangeiros (como Míchkin) às vezes não são reconhecidos: o texto pula para a
       próxima palavra que você ler.
+    </div>
+    <div class="dica" id="dica-nativa" hidden>
+      <b>Câmera do celular</b>
+      Abre a câmera do próprio iPhone, com os ajustes dele: a mesma imagem, o mesmo lado da câmera
+      da frente e a estabilização. O texto não aparece enquanto grava: o bloco fica grande na tela antes,
+      você lê, toca em gravar e fala (blocos de ~10 s dá para falar de memória). Depois o vídeo volta
+      para cá para assistir, escolher e baixar.
     </div>
     <div class="dica" id="dica-auto" hidden>
       <b>Rolando sozinho</b>
@@ -332,6 +358,19 @@
   </div>
 </section>
 
+<section class="leitura" id="leitura" aria-label="Ler o bloco">
+  <div class="info" id="leitura-titulo"></div>
+  <div class="texto-bloco" id="leitura-texto"></div>
+  <p class="dica-leitura">Leia o bloco. Ao tocar em gravar, a câmera do celular abre e o texto sai da tela.</p>
+  <div class="acoes">
+    <button class="forte" id="leitura-gravar">● Gravar com a câmera do celular</button>
+    <button id="leitura-ant">◀ Bloco anterior</button>
+    <button id="leitura-prox">Próximo bloco ▶</button>
+    <button id="leitura-fechar" style="grid-column: 1 / -1">Fechar</button>
+  </div>
+  <input type="file" id="arquivo-camera" accept="video/*" capture="user" hidden>
+</section>
+
 <section class="revisao" id="revisao" aria-label="Assistir tomada">
   <div class="info" id="info-take"></div>
   <video id="video-revisao" controls playsinline loop></video>
@@ -351,7 +390,10 @@
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
   const cfg = Object.assign({ divisao: "blocos", modo: "palavras", parar: true, velocidade: 4, fonte: 32,
-                              altura: "40", contagem: "3", frontal: true, luz: "1" }, guardado.cfg);
+                              altura: "40", contagem: "3", frontal: true, luz: "0", camera: "app" }, guardado.cfg);
+  // versão 2: o filtro de luz deixa de vir ligado (podia distorcer a imagem no iPhone)
+  if (!cfg.v) { cfg.luz = "0"; cfg.v = 2; }
+  const nativa = () => cfg.camera === "iphone";
   const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (cfg.modo === "voz" || cfg.modo === "som") cfg.modo = "palavras"; // versões antigas: agora segue as palavras
   // Onde estão o reconhecedor de voz e o modelo em português (no GitHub Pages).
@@ -380,11 +422,15 @@
     $("velocidade").value = cfg.velocidade; $("v-velocidade").textContent = cfg.velocidade;
     $("fonte").value = cfg.fonte; $("v-fonte").textContent = cfg.fonte;
     $("altura").value = cfg.altura; $("contagem").value = cfg.contagem; $("luz").value = cfg.luz;
+    $("camera-tipo").value = cfg.camera;
+    document.querySelectorAll(".so-app").forEach((el) => (el.hidden = nativa()));
+    $("dica-nativa").hidden = !nativa();
+    $("btn-abrir").textContent = nativa() ? "Começar a gravar" : "Abrir câmera";
     const m = cfg.modo;
     $("rotulo-vel").textContent = (m === "som" ? "Ritmo " : "Velocidade ") + cfg.velocidade;
     $("nome-velocidade").textContent = m === "som" ? "Ritmo da fala" : "Velocidade";
-    $("campo-velocidade").hidden = m === "palavras";
-    $("dica-som").hidden = m !== "som"; $("dica-voz").hidden = m !== "palavras"; $("dica-auto").hidden = m !== "auto";
+    $("campo-velocidade").hidden = m === "palavras" || nativa();
+    $("dica-som").hidden = nativa() || m !== "som"; $("dica-voz").hidden = nativa() || m !== "palavras"; $("dica-auto").hidden = nativa() || m !== "auto";
     $("campo-parar").hidden = m === "auto";
     $("grupo-vel").hidden = m === "palavras"; $("grupo-voz").hidden = m !== "palavras";
     document.documentElement.style.setProperty("--fonte", cfg.fonte + "px");
@@ -398,6 +444,7 @@
   $("altura").onchange = (e) => { cfg.altura = e.target.value; mostrarCfg(); };
   $("contagem").onchange = (e) => { cfg.contagem = e.target.value; mostrarCfg(); };
   $("luz").onchange = (e) => { cfg.luz = e.target.value; mostrarCfg(); };
+  $("camera-tipo").onchange = (e) => { cfg.camera = e.target.value; mostrarCfg(); if (!nativa() && cfg.modo === "palavras") prepararModelo().catch(() => {}); };
   mostrarCfg();
 
   // ---------------------------------------------------------------- blocos
@@ -929,6 +976,7 @@
       if (!confirm("O roteiro está vazio. Abrir a câmera mesmo assim?")) return;
       blocos = [""];
     }
+    if (nativa()) { abrirLeitura(i); return; }
     ligarAudio();
     $("msg").classList.remove("ativo");
     $("estudio").classList.add("aberto");
@@ -1091,20 +1139,62 @@
     $("btn-gravar").classList.remove("ativo");
     $("tempo").classList.remove("ativo");
     const tipo = gravador.mimeType || pedacos[0]?.type || "video/webm";
-    const blob = new Blob(pedacos, { type: tipo });
-    const anteriores = tomadasDo(blocoAtual);
-    const numero = (anteriores.length ? anteriores[anteriores.length - 1].numero : 0) + 1;
-    const ext = tipo.includes("mp4") ? "mp4" : "webm";
-    const nome = blocos.length > 1
-      ? `${SESSAO}-bloco-${dois(blocoAtual + 1)}-tomada-${numero}.${ext}`
-      : `${SESSAO}-video-tomada-${numero}.${ext}`;
-    const take = { id: proximoId++, bloco: blocoAtual, numero, blob, nome,
-                   url: URL.createObjectURL(blob), duracao: (Date.now() - inicio) / 1000 };
-    takes.push(take);
     gravador = null;
+    const blob = new Blob(pedacos, { type: tipo });
+    guardarTomada(blob, (Date.now() - inicio) / 1000, blocoAtual);
+  }
+  function guardarTomada(blob, duracao, bloco) {
+    const tipo = blob.type || "video/mp4";
+    const anteriores = tomadasDo(bloco);
+    const numero = (anteriores.length ? anteriores[anteriores.length - 1].numero : 0) + 1;
+    const ext = tipo.includes("quicktime") ? "mov" : tipo.includes("mp4") ? "mp4" : "webm";
+    const nome = blocos.length > 1
+      ? `${SESSAO}-bloco-${dois(bloco + 1)}-tomada-${numero}.${ext}`
+      : `${SESSAO}-video-tomada-${numero}.${ext}`;
+    const take = { id: proximoId++, bloco, numero, blob, nome, url: URL.createObjectURL(blob), duracao };
+    takes.push(take);
     desenharBlocos();
     abrirRevisao(take, true);
   }
+
+  // ---------------------------------------------------------------- câmera do celular
+  // Abre a câmera do próprio iPhone/Android, com os ajustes dele. Nenhuma página consegue pôr
+  // texto por cima dela, então o bloco aparece grande antes: você lê, toca em gravar e fala.
+  let blocoLeitura = 0;
+  function abrirLeitura(i) {
+    blocoLeitura = Math.max(0, Math.min(i, blocos.length - 1));
+    const varios = blocos.length > 1, n = tomadasDo(blocoLeitura).length;
+    $("leitura-titulo").textContent = (varios ? `Bloco ${blocoLeitura + 1} de ${blocos.length} · ` : "") +
+      `~${segundos(blocos[blocoLeitura])} s` + (n ? ` · ${n} ${n === 1 ? "tomada" : "tomadas"}` : "");
+    $("leitura-texto").textContent = blocos[blocoLeitura];
+    $("leitura-texto").scrollTop = 0;
+    $("leitura-ant").hidden = $("leitura-prox").hidden = !varios;
+    $("leitura-ant").disabled = blocoLeitura === 0;
+    $("leitura-prox").disabled = blocoLeitura >= blocos.length - 1;
+    $("leitura").classList.add("aberto");
+  }
+  function fecharLeitura() { $("leitura").classList.remove("aberto"); desenharBlocos(); }
+  $("leitura-ant").onclick = () => abrirLeitura(blocoLeitura - 1);
+  $("leitura-prox").onclick = () => abrirLeitura(blocoLeitura + 1);
+  $("leitura-fechar").onclick = fecharLeitura;
+  $("leitura-gravar").onclick = () => { $("arquivo-camera").value = ""; $("arquivo-camera").click(); };
+  $("arquivo-camera").onchange = async (e) => {
+    const arquivo = e.target.files && e.target.files[0];
+    if (!arquivo) return;
+    const duracao = await new Promise((ok) => {
+      const v = document.createElement("video"), url = URL.createObjectURL(arquivo);
+      const fim = (d) => { URL.revokeObjectURL(url); ok(d); };
+      v.preload = "metadata"; v.muted = true;
+      v.onloadedmetadata = () => fim(isFinite(v.duration) ? v.duration : 0);
+      v.onerror = () => fim(0);
+      setTimeout(() => fim(0), 5000);
+      v.src = url;
+    });
+    guardarTomada(arquivo, duracao, blocoLeitura);
+  };
+  // Depois de assistir uma tomada: segue no mesmo jeito de gravar que está escolhido.
+  function gravarBloco(i) { if (nativa()) abrirLeitura(i); else irParaBloco(i); }
+  function fecharGravacao() { if (nativa()) fecharLeitura(); else fecharEstudio(); }
 
   // ---------------------------------------------------------------- assistir, escolher, baixar, excluir
   let takeAtual = null, aposGravar = false;
@@ -1139,16 +1229,16 @@
     fecharRevisao();
     desenharBlocos();
     if (!aposGravar) return;
-    if (t.bloco < blocos.length - 1) { irParaBloco(t.bloco + 1); return; }
-    fecharEstudio();
+    if (t.bloco < blocos.length - 1) { gravarBloco(t.bloco + 1); return; }
+    fecharGravacao();
     const falta = blocos.map((_, i) => i).filter((i) => !tomadasDo(i).length).map((i) => i + 1);
     $("resumo-blocos").textContent = falta.length
       ? `Último bloco gravado. Ainda falta: bloco ${falta.join(", ")}.`
       : "Pronto! Todos os blocos gravados. Agora baixe os escolhidos.";
     $("cartao-blocos").scrollIntoView({ behavior: "smooth" });
   };
-  $("rev-repetir").onclick = () => { fecharRevisao(); irParaBloco(takeAtual.bloco); };
-  $("rev-fechar").onclick = () => { fecharRevisao(); if (aposGravar) fecharEstudio(); };
+  $("rev-repetir").onclick = () => { fecharRevisao(); gravarBloco(takeAtual.bloco); };
+  $("rev-fechar").onclick = () => { fecharRevisao(); if (aposGravar) fecharGravacao(); };
   $("rev-baixar").onclick = () => baixar([takeAtual]);
   $("rev-excluir").onclick = () => {
     const t = takeAtual;
@@ -1159,14 +1249,14 @@
     if (escolhidos[t.bloco] === t.id) delete escolhidos[t.bloco];
     fecharRevisao();
     desenharBlocos();
-    if (aposGravar) irParaBloco(t.bloco); // volta para gravar o mesmo bloco
+    if (aposGravar) gravarBloco(t.bloco); // volta para gravar o mesmo bloco
   };
 
   async function baixar(lista) {
     if (!lista.length) return;
     // No iPhone, o menu de compartilhar tem "Salvar Vídeos", que manda direto para o app Fotos.
     if (ehIphone) {
-      const arquivos = lista.map((t) => new File([t.blob], t.nome, { type: t.blob.type }));
+      const arquivos = lista.map((t) => new File([t.blob], t.nome, { type: t.blob.type || "video/mp4" }));
       if (navigator.canShare && navigator.canShare({ files: arquivos })) {
         try { await navigator.share({ files: arquivos }); lista.forEach((t) => (t.baixado = true)); desenharBlocos(); return; }
         catch (e) { if (e.name === "AbortError") return; }
@@ -1192,7 +1282,7 @@
 
   window.__ouvi = ouvi; // usado nos testes automáticos
   // Já começa a baixar/preparar a voz em português, para estar pronta ao abrir a câmera.
-  if (cfg.modo === "palavras") prepararModelo().catch(() => {});
+  if (cfg.modo === "palavras" && !nativa()) prepararModelo().catch(() => {});
   window.addEventListener("beforeunload", (e) => {
     if (takes.some((t) => !t.baixado)) { e.preventDefault(); e.returnValue = ""; }
   });
