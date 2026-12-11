@@ -81,6 +81,12 @@
   .estudio .camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .estudio .espelho { transform: scaleX(-1); }
 
+  .mini { position: absolute; right: 12px; bottom: calc(178px + env(safe-area-inset-bottom)); width: 44vw; max-width: 260px;
+          aspect-ratio: 16 / 9; border: 2px solid rgba(255,255,255,.9); border-radius: 10px; overflow: hidden;
+          background: #000; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+  .mini canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mini span { position: absolute; left: 6px; top: 6px; font-size: .72rem; font-weight: 600; background: rgba(0,0,0,.55);
+               padding: 2px 8px; border-radius: 999px; }
   .prompter { position: absolute; left: 0; right: 0; top: 0;
               height: calc(var(--altura-prompter, 40) * 1vh + env(safe-area-inset-top));
               padding-top: env(safe-area-inset-top);
@@ -223,6 +229,13 @@
         </select>
       </div>
       <div class="inteira so-app">
+        <label for="formato">Formato do vídeo</label>
+        <select id="formato">
+          <option value="vertical">Em pé (9:16)</option>
+          <option value="ambos">Em pé e deitado juntos (9:16 + 16:9)</option>
+        </select>
+      </div>
+      <div class="inteira so-app">
         <label for="modo">Como o texto anda</label>
         <select id="modo">
           <option value="palavras">Segue as palavras que eu leio</option>
@@ -286,6 +299,12 @@
       Nomes estrangeiros (como Míchkin) às vezes não são reconhecidos: o texto pula para a
       próxima palavra que você ler.
     </div>
+    <div class="dica" id="dica-ambos" hidden>
+      <b>Em pé e deitado juntos</b>
+      A câmera grava uma imagem mais larga e a página tira dela dois vídeos ao mesmo tempo: um em pé
+      (Reels, Stories, TikTok) e um deitado (YouTube). O deitado aparece no quadrinho da tela. Grave com o
+      celular em pé e fique no meio da imagem. Na revisão, toque em <b class="ok">Ver deitado</b> para assistir e baixar.
+    </div>
     <div class="dica" id="dica-nativa" hidden>
       <b>Câmera do celular</b>
       Abre a câmera do próprio iPhone, com os ajustes dele: a mesma imagem, o mesmo lado da câmera
@@ -310,6 +329,7 @@
     <div id="lista-blocos" style="margin-top:6px"></div>
     <div class="linha" style="margin-top:14px">
       <button class="principal" id="btn-baixar-todos">Baixar os escolhidos, em ordem</button>
+      <button id="btn-baixar-deitados" hidden>Baixar os deitados (16:9), em ordem</button>
     </div>
     <div class="dica" id="dica-juntar">
       <b>Para juntar</b>
@@ -327,12 +347,14 @@
     os vídeos. Para gravar com segurança, abra <b>wswmjybdyz-tech.github.io/estudio-video</b> no Safari.
     (Os vídeos gravados aqui não aparecem lá: salve-os antes.)
   </div>
-  <p class="meta" style="text-align:center;margin:18px 0 0">versão 10/12 · 4</p>
+  <p class="meta" style="text-align:center;margin:18px 0 0">versão 11/12 · 5</p>
 </main>
 
 <section class="estudio" id="estudio" aria-label="Estúdio de gravação">
   <video class="camera" id="camera" autoplay playsinline muted></video>
   <canvas class="camera" id="camera-clara" hidden></canvas>
+  <canvas class="camera" id="quadro-v" hidden></canvas>
+  <div class="mini" id="mini" hidden><canvas id="quadro-d"></canvas><span>Deitado 16:9</span></div>
 
   <div class="prompter" id="prompter">
     <div class="rolo" id="rolo"><div class="texto" id="texto"></div></div>
@@ -412,6 +434,7 @@
     <button class="forte" id="rev-usar">★ Usar esta e ir para o próximo bloco</button>
     <button id="rev-repetir">Repetir este bloco</button>
     <button id="rev-baixar">Baixar</button>
+    <button id="rev-formato" hidden>Ver deitado 16:9</button>
     <button class="excluir" id="rev-excluir">Excluir</button>
     <button id="rev-fechar">Fechar</button>
   </div>
@@ -424,10 +447,11 @@
   let guardado = {};
   try { guardado = JSON.parse(localStorage.getItem("estudio") || "{}"); } catch (_) {}
   const cfg = Object.assign({ divisao: "blocos", modo: "palavras", parar: true, velocidade: 4, fonte: 32,
-                              altura: "40", contagem: "3", frontal: true, luz: "0", camera: "app", espelhar: true }, guardado.cfg);
+                              altura: "40", contagem: "3", frontal: true, luz: "0", camera: "app", espelhar: true, formato: "vertical" }, guardado.cfg);
   // versão 2: o filtro de luz deixa de vir ligado (podia distorcer a imagem no iPhone)
   if (!cfg.v) { cfg.luz = "0"; cfg.v = 2; }
   const nativa = () => cfg.camera === "iphone";
+  const ambos = () => cfg.formato === "ambos" && !nativa();
   const ehIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   // Aberto pelo ícone da tela de início: no iPhone esse modo tem falhas conhecidas para salvar arquivos,
   // e os vídeos guardados nele não aparecem no Safari (e vice-versa).
@@ -464,6 +488,7 @@
     $("camera-tipo").value = cfg.camera; $("espelhar").checked = cfg.espelhar;
     document.querySelectorAll(".so-app").forEach((el) => (el.hidden = nativa()));
     $("dica-nativa").hidden = !nativa();
+    $("formato").value = cfg.formato; $("dica-ambos").hidden = !ambos();
     $("btn-abrir").textContent = nativa() ? "Começar a gravar" : "Abrir câmera";
     const m = cfg.modo;
     $("rotulo-vel").textContent = (m === "som" ? "Ritmo " : "Velocidade ") + cfg.velocidade;
@@ -484,6 +509,7 @@
   $("contagem").onchange = (e) => { cfg.contagem = e.target.value; mostrarCfg(); };
   $("luz").onchange = (e) => { cfg.luz = e.target.value; mostrarCfg(); };
   $("espelhar").onchange = (e) => { cfg.espelhar = e.target.checked; mostrarCfg(); };
+  $("formato").onchange = (e) => { cfg.formato = e.target.value; mostrarCfg(); pararCamera(); };
   $("camera-tipo").onchange = (e) => { cfg.camera = e.target.value; mostrarCfg(); if (!nativa() && cfg.modo === "palavras") prepararModelo().catch(() => {}); };
   mostrarCfg();
 
@@ -524,14 +550,15 @@
       tx.onerror = tx.onabort = () => erro(tx.error || new Error("falhou"));
     });
   }
-  const dadosDe = (t) => ({ id: t.id, bloco: t.bloco, numero: t.numero, nome: t.nome, duracao: t.duracao, baixado: !!t.baixado, tipo: t.blob.type });
+  const dadosDe = (t) => ({ id: t.id, bloco: t.bloco, numero: t.numero, nome: t.nome, duracao: t.duracao, baixado: !!t.baixado, tipo: t.blob.type,
+                            deitado: t.deitado ? t.deitado.nome : null, deitadoBaixado: !!t.deitadoBaixado });
   function guardarNoCelular(t) {
-    return noBanco("readwrite", (v, d) => { v.put(t.blob, t.id); d.put(dadosDe(t)); })
+    return noBanco("readwrite", (v, d) => { v.put(t.blob, t.id); if (t.deitado) v.put(t.deitado.blob, t.id + "-d"); d.put(dadosDe(t)); })
       .then(() => { t.guardada = true; })
       .catch((e) => console.warn("Não consegui guardar a tomada no celular:", e && e.message));
   }
   function atualizarNoCelular(t) { if (t.guardada) noBanco("readwrite", (v, d) => { d.put(dadosDe(t)); }).catch(() => {}); }
-  function apagarDoCelular(id) { return noBanco("readwrite", (v, d) => { v.delete(id); d.delete(id); }).catch(() => {}); }
+  function apagarDoCelular(id) { return noBanco("readwrite", (v, d) => { v.delete(id); v.delete(id + "-d"); d.delete(id); }).catch(() => {}); }
   function salvarEscolhidos() { try { localStorage.setItem("estudio-escolhidos", JSON.stringify(escolhidos)); } catch (_) {} }
   async function recuperarDoCelular() {
     try {
@@ -541,7 +568,10 @@
       for (const x of dados.sort((a, b) => a.id - b.id)) {
         const blob = blobDe.get(x.id);
         if (!blob || takes.some((t) => t.id === x.id)) continue;
-        takes.push(Object.assign({}, x, { blob, url: URL.createObjectURL(blob), guardada: true }));
+        const t = Object.assign({}, x, { blob, url: URL.createObjectURL(blob), guardada: true, deitado: null });
+        const blobD = x.deitado && blobDe.get(x.id + "-d");
+        if (blobD) t.deitado = { blob: blobD, url: URL.createObjectURL(blobD), nome: x.deitado };
+        takes.push(t);
         proximoId = Math.max(proximoId, x.id + 1);
         n++;
       }
@@ -582,6 +612,9 @@
     baixar.hidden = !takes.length;
     baixar.textContent = umSo ? "Baixar a escolhida" : `Baixar os escolhidos, em ordem (${prontos})`;
     $("btn-apagar-tudo").hidden = !takes.length;
+    const comDeitado = blocos.map((_, i) => escolhidaDo(i)).filter((t) => t && t.deitado);
+    $("btn-baixar-deitados").hidden = !comDeitado.length;
+    $("btn-baixar-deitados").textContent = umSo ? "Baixar a deitada (16:9)" : `Baixar os deitados (16:9), em ordem (${comDeitado.length})`;
 
     blocos.forEach((texto, i) => {
       const tomadas = tomadasDo(i), escolhida = escolhidaDo(i), seg = segundos(texto);
@@ -603,7 +636,7 @@
       const linha = document.createElement("div"); linha.className = "tomadas";
       for (const t of tomadas) {
         const b = document.createElement("button");
-        b.textContent = (t === escolhida ? "★ " : "") + `Tomada ${t.numero} · ${mmss(t.duracao)}`;
+        b.textContent = (t === escolhida ? "★ " : "") + `Tomada ${t.numero} · ${mmss(t.duracao)}` + (t.deitado ? " · ▯▭" : "");
         if (t === escolhida) b.className = "escolhida";
         b.onclick = () => abrirRevisao(t, false);
         linha.appendChild(b);
@@ -943,14 +976,16 @@
   async function ligarCameraAgora() {
     pararCamera();
     try {
-      stream = await pedirCamera(1920, 1080);
+      // Nos dois formatos, pede a imagem 4:3 inteira do sensor: dela saem o em pé e o deitado.
+      const [maior, menor] = ambos() ? [1920, 1440] : [1920, 1080];
+      stream = await pedirCamera(maior, menor);
       const v = $("camera");
       v.srcObject = stream;
       await esperarImagem(v);
       // Celular em pé e imagem deitada: pede de novo, com a altura maior que a largura.
       if (innerHeight > innerWidth && v.videoWidth > v.videoHeight) {
         pararCamera();
-        stream = await pedirCamera(1080, 1920);
+        stream = await pedirCamera(menor, maior);
       }
     } catch (e) {
       $("msg").textContent = e.name === "NotAllowedError"
@@ -976,47 +1011,64 @@
   // O que aparece na tela é o mesmo que fica gravado. "Normal" usa a câmera direto, sem filtro.
   const LUZ = [null, { gama: 1.3, ganho: 1.05 }, { gama: 1.65, ganho: 1.1 }];
   const NOME_LUZ = ["imagem normal", "imagem mais clara", "imagem bem mais clara"];
-  let gl = null, uGama = null, uGanho = null, uEspelho = null, luzQuadro = 0, luzTrilha = null, filtroFalhou = false;
-  function prepararFiltro() {
-    if (gl) return true;
-    if (filtroFalhou) return false;
-    try {
-      const tela = $("camera-clara");
-      if (!tela.captureStream) throw new Error("sem captureStream");
-      gl = tela.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
-      if (!gl) throw new Error("sem webgl");
-      const sombra = (tipo, fonte) => { const x = gl.createShader(tipo); gl.shaderSource(x, fonte); gl.compileShader(x); return x; };
-      const prog = gl.createProgram();
-      gl.attachShader(prog, sombra(gl.VERTEX_SHADER,
-        "attribute vec2 p; varying vec2 t; void main() { t = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }"));
-      gl.attachShader(prog, sombra(gl.FRAGMENT_SHADER,
-        "precision mediump float; uniform sampler2D img; uniform float gama, ganho, espelho; varying vec2 t;" +
-        "void main() { vec3 c = texture2D(img, vec2(espelho > .5 ? 1. - t.x : t.x, t.y)).rgb; gl_FragColor = vec4(min(pow(c, vec3(1. / gama)) * ganho, 1.), 1.); }"));
-      gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("filtro não compilou");
-      gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const a = gl.getAttribLocation(prog, "p");
-      gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
-                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-      uGama = gl.getUniformLocation(prog, "gama"); uGanho = gl.getUniformLocation(prog, "ganho");
-      uEspelho = gl.getUniformLocation(prog, "espelho");
-      return true;
-    } catch (e) {
-      console.warn("Sem filtro de luz:", e.message);
-      gl = null; filtroFalhou = true; return false;
-    }
+  // Cada tela (imagem inteira, corte em pé, corte deitado) tem seu próprio filtro WebGL, que lê
+  // direto da câmera: nada é copiado de volta da placa de vídeo, o que pesaria no celular.
+  let luzQuadro = 0, filtroFalhou = false;
+  const filtros = {};
+  function criarFiltro(tela) {
+    if (!tela.captureStream) throw new Error("sem captureStream");
+    const gl = tela.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
+    if (!gl) throw new Error("sem webgl");
+    const sombra = (tipo, fonte) => { const x = gl.createShader(tipo); gl.shaderSource(x, fonte); gl.compileShader(x); return x; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sombra(gl.VERTEX_SHADER,
+      "attribute vec2 p; varying vec2 t; void main() { t = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }"));
+    // corte = (x, y, largura, altura) do pedaço da imagem, de 0 a 1
+    gl.attachShader(prog, sombra(gl.FRAGMENT_SHADER,
+      "precision mediump float; uniform sampler2D img; uniform float gama, ganho, espelho; uniform vec4 corte; varying vec2 t;" +
+      "void main() { vec2 q = corte.xy + t * corte.zw; if (espelho > .5) q.x = 1. - q.x;" +
+      " vec3 c = texture2D(img, q).rgb; gl_FragColor = vec4(min(pow(c, vec3(1. / gama)) * ganho, 1.), 1.); }"));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("filtro não compilou");
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                          [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    const u = (n) => gl.getUniformLocation(prog, n);
+    return { tela, gl, gama: u("gama"), ganho: u("ganho"), espelho: u("espelho"), corte: u("corte") };
+  }
+  function filtroDe(id) {
+    if (filtros[id]) return filtros[id];
+    if (filtroFalhou) return null;
+    try { return (filtros[id] = criarFiltro($(id))); }
+    catch (e) { console.warn("Sem filtro de imagem:", e.message); filtroFalhou = true; return null; }
+  }
+  // Quais telas desenhar agora, cada uma com seu corte (em pixels da imagem da câmera).
+  let doisFormatos = false, ativos = [];
+  function cortes(w, h) {
+    if (!doisFormatos) return [["camera-clara", 0, 0, w, h]];
+    let sw = Math.min(w, h * 9 / 16), sh = sw * 16 / 9;
+    const emPe = ["quadro-v", (w - sw) / 2, (h - sh) / 2, sw, sh];
+    sw = Math.min(w, h * 16 / 9); sh = sw * 9 / 16;
+    const deitado = ["quadro-d", (w - sw) / 2, (h - sh) * 0.42, sw, sh];   // um pouco acima do meio: o rosto
+    return [emPe, deitado];
   }
   function desenharQuadro() {
-    const v = $("camera"), tela = $("camera-clara");
+    const v = $("camera");
     if (v.videoWidth && v.readyState >= 2) {
-      if (tela.width !== v.videoWidth || tela.height !== v.videoHeight) {
-        tela.width = v.videoWidth; tela.height = v.videoHeight; gl.viewport(0, 0, tela.width, tela.height);
+      const w = v.videoWidth, h = v.videoHeight;
+      for (const [id, sx, sy, sw, sh] of cortes(w, h)) {
+        const f = filtros[id];
+        if (!f) continue;
+        const W = Math.round(sw / 2) * 2, H = Math.round(sh / 2) * 2;   // medidas pares (o vídeo exige)
+        if (f.tela.width !== W || f.tela.height !== H) { f.tela.width = W; f.tela.height = H; f.gl.viewport(0, 0, W, H); }
+        f.gl.uniform4f(f.corte, sx / w, sy / h, sw / w, sh / h);
+        try { f.gl.texImage2D(f.gl.TEXTURE_2D, 0, f.gl.RGB, f.gl.RGB, f.gl.UNSIGNED_BYTE, v); f.gl.drawArrays(f.gl.TRIANGLE_STRIP, 0, 4); } catch (_) {}
       }
-      try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } catch (_) {}
     }
     luzQuadro = requestAnimationFrame(desenharQuadro);
   }
@@ -1032,22 +1084,38 @@
     // Câmera da frente espelhada, como a opção "Espelhar Câmera Frontal" do iPhone: o vídeo
     // gravado sai igual ao que você vê na tela (sem isso, sai invertido em relação ao espelho).
     const espelhar = cfg.frontal && cfg.espelhar;
-    const usar = (+cfg.luz > 0 || espelhar) && !!stream && prepararFiltro();
-    $("camera-clara").hidden = !usar;
+    const querDois = ambos() && !!stream && !!filtroDe("quadro-v") && !!filtroDe("quadro-d");
+    const usar = querDois || ((+cfg.luz > 0 || espelhar) && !!stream && !!filtroDe("camera-clara"));
+    doisFormatos = querDois;
+    $("camera-clara").hidden = !usar || doisFormatos;
+    $("quadro-v").hidden = $("mini").hidden = !doisFormatos;
     $("camera").style.opacity = usar ? 0 : 1;   // o vídeo continua tocando por baixo, invisível
     // na tela, a câmera da frente aparece sempre como espelho
-    $("camera-clara").classList.toggle("espelho", cfg.frontal && !espelhar);
+    for (const id of ["camera-clara", "quadro-v", "quadro-d"]) $(id).classList.toggle("espelho", cfg.frontal && !espelhar);
+    if (ambos() && stream && !doisFormatos) { $("msg").textContent = "Este celular não deixou gravar os dois formatos. Vai gravar só em pé."; $("msg").classList.add("ativo"); }
     if (usar) {
-      gl.uniform1f(uGama, nivel.gama); gl.uniform1f(uGanho, nivel.ganho); gl.uniform1f(uEspelho, espelhar ? 1 : 0);
+      for (const [id] of cortes(1, 1)) {
+        const f = filtros[id];
+        f.gl.uniform1f(f.gama, nivel.gama); f.gl.uniform1f(f.ganho, nivel.ganho); f.gl.uniform1f(f.espelho, espelhar ? 1 : 0);
+      }
       desenharQuadro();
     }
     exposicao(+cfg.luz);
   }
   // O que vai para a gravação: a imagem clareada (se o filtro está ligado) e o som do microfone.
+  const trilhas = {};
+  function trilhaDe(id) {
+    if (!trilhas[id] || trilhas[id].readyState === "ended") trilhas[id] = $(id).captureStream(30).getVideoTracks()[0];
+    return trilhas[id];
+  }
   function fonteDaGravacao() {
+    if (doisFormatos) return new MediaStream([trilhaDe("quadro-v"), ...stream.getAudioTracks()]);
     if ($("camera-clara").hidden) return stream;
-    if (!luzTrilha || luzTrilha.readyState === "ended") luzTrilha = $("camera-clara").captureStream(30).getVideoTracks()[0];
-    return new MediaStream([luzTrilha, ...stream.getAudioTracks()]);
+    return new MediaStream([trilhaDe("camera-clara"), ...stream.getAudioTracks()]);
+  }
+  // O deitado grava em paralelo, com uma cópia do som do microfone.
+  function fonteDeitada() {
+    return new MediaStream([trilhaDe("quadro-d"), ...stream.getAudioTracks().map((a) => a.clone())]);
   }
   $("btn-luz").onclick = () => {
     if (gravando() || contando) return;
@@ -1173,6 +1241,7 @@
 
   // ---------------------------------------------------------------- gravação
   let gravador = null, pedacos = [], inicio = 0, relogio = 0, contando = false;
+  let gravadorD = null, pedacosD = [], fimD = null;
   function gravando() { return !!gravador && gravador.state === "recording"; }
   function formatoSuportado() {
     const opcoes = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
@@ -1223,10 +1292,24 @@
 
     const tipo = formatoSuportado();
     pedacos = [];
-    gravador = new MediaRecorder(fonteDaGravacao(), Object.assign({ videoBitsPerSecond: 4_000_000 }, tipo ? { mimeType: tipo } : {}));
+    const opcoesGravador = Object.assign({ videoBitsPerSecond: 4_000_000 }, tipo ? { mimeType: tipo } : {});
+    gravador = new MediaRecorder(fonteDaGravacao(), opcoesGravador);
     gravador.ondataavailable = (e) => e.data.size && pedacos.push(e.data);
     gravador.onstop = terminarGravacao;
+    gravadorD = null; pedacosD = []; fimD = null;
+    if (doisFormatos) {
+      try {
+        const fonteD = fonteDeitada();
+        gravadorD = new MediaRecorder(fonteD, opcoesGravador);
+        gravadorD.ondataavailable = (e) => e.data.size && pedacosD.push(e.data);
+        fimD = new Promise((ok) => { gravadorD.onstop = () => { fonteD.getAudioTracks().forEach((a) => a.stop()); ok(); }; });
+        // parar a gravação principal para as duas juntas
+        const g = gravador, pararPrincipal = g.stop.bind(g);
+        g.stop = () => { if (gravadorD && gravadorD.state !== "inactive") gravadorD.stop(); pararPrincipal(); };
+      } catch (e) { console.warn("Sem o vídeo deitado:", e.message); gravadorD = null; fimD = null; }
+    }
     gravador.start(500);
+    if (gravadorD) gravadorD.start(500);
     inicio = Date.now();
     $("btn-gravar").classList.add("ativo");
     $("tempo").textContent = "00:00"; $("tempo").classList.add("ativo");
@@ -1234,17 +1317,24 @@
     iniciarRolagem();
   }
 
-  function terminarGravacao() {
+  async function terminarGravacao() {
     clearInterval(relogio); clearTimeout(pararDepois);
     pararRolagem(); pararDeOuvir();
     $("btn-gravar").classList.remove("ativo");
     $("tempo").classList.remove("ativo");
-    const tipo = gravador.mimeType || pedacos[0]?.type || "video/webm";
+    const tipo = (gravador.mimeType || pedacos[0]?.type || "video/webm").split(";")[0];
+    const duracao = (Date.now() - inicio) / 1000, bloco = blocoAtual;
     gravador = null;
-    const blob = new Blob(pedacos, { type: tipo.split(";")[0] });
-    guardarTomada(blob, (Date.now() - inicio) / 1000, blocoAtual);
+    const blob = new Blob(pedacos, { type: tipo });
+    let blobD = null;
+    if (fimD) {
+      await Promise.race([fimD, new Promise((r) => setTimeout(r, 3000))]);
+      if (pedacosD.length) blobD = new Blob(pedacosD, { type: tipo });
+    }
+    gravadorD = null; fimD = null;
+    guardarTomada(blob, duracao, bloco, blobD);
   }
-  function guardarTomada(blob, duracao, bloco) {
+  function guardarTomada(blob, duracao, bloco, blobD) {
     const tipo = blob.type || "video/mp4";
     const anteriores = tomadasDo(bloco);
     const numero = (anteriores.length ? anteriores[anteriores.length - 1].numero : 0) + 1;
@@ -1253,6 +1343,7 @@
       ? `${SESSAO}-bloco-${dois(bloco + 1)}-tomada-${numero}.${ext}`
       : `${SESSAO}-video-tomada-${numero}.${ext}`;
     const take = { id: proximoId++, bloco, numero, blob, nome, url: URL.createObjectURL(blob), duracao };
+    if (blobD) take.deitado = { blob: blobD, url: URL.createObjectURL(blobD), nome: nome.replace(/(\.\w+)$/, "-deitado$1") };
     takes.push(take);
     guardarNoCelular(take);
     desenharBlocos();
@@ -1300,12 +1391,27 @@
 
   // ---------------------------------------------------------------- assistir, escolher, baixar, excluir
   let takeAtual = null, aposGravar = false;
+  // A versão deitada de uma tomada, no mesmo formato que as funções de baixar usam.
+  const comoDeitada = (t) => ({ id: t.id, bloco: t.bloco, numero: t.numero, duracao: t.duracao, blob: t.deitado.blob,
+                                url: t.deitado.url, nome: t.deitado.nome, baixado: !!t.deitadoBaixado, original: t });
+  let verDeitado = false;
+  function mostrarFormato(take) {
+    const v = $("video-revisao"), mostrado = verDeitado && take.deitado ? comoDeitada(take) : take;
+    v.src = mostrado.url;
+    const base = $("info-take").dataset.base + (take.deitado ? (verDeitado ? " · deitado" : " · em pé") : "");
+    $("info-take").textContent = base;
+    v.onloadedmetadata = () => { if (v.videoWidth) $("info-take").textContent = `${base} · ${v.videoWidth}×${v.videoHeight} · ${megas(mostrado)} MB`; };
+    $("rev-formato").hidden = !take.deitado;
+    $("rev-formato").textContent = verDeitado ? "Ver em pé 9:16" : "Ver deitado 16:9";
+    $("rev-baixar").textContent = (blocos.length > 1 ? "Baixar" : "Baixar no celular") + (take.deitado ? (verDeitado ? " (deitado)" : " (em pé)") : "");
+    v.play().catch(() => {});
+  }
+  $("rev-formato").onclick = () => { verDeitado = !verDeitado; mostrarFormato(takeAtual); };
   function abrirRevisao(take, depoisDeGravar) {
-    takeAtual = take; aposGravar = depoisDeGravar;
+    takeAtual = take; aposGravar = depoisDeGravar; verDeitado = false;
     const varios = blocos.length > 1, ultimo = take.bloco >= blocos.length - 1;
     const marcada = escolhidos[take.bloco] === take.id;
-    $("video-revisao").src = take.url;
-    $("info-take").textContent = (varios ? `Bloco ${take.bloco + 1} · ` : "") +
+    $("info-take").dataset.base = (varios ? `Bloco ${take.bloco + 1} · ` : "") +
       `Tomada ${take.numero} · ${mmss(take.duracao)}` + (marcada ? " · ★ escolhida" : "");
     $("rev-usar").hidden = !varios;
     $("rev-usar").textContent = depoisDeGravar && !ultimo ? "★ Usar esta e ir para o próximo bloco"
@@ -1316,9 +1422,7 @@
     $("rev-baixar").textContent = varios ? "Baixar" : "Baixar no celular";
     $("rev-fechar").textContent = depoisDeGravar ? "Fechar câmera" : "Voltar";
     $("revisao").classList.add("aberto");
-    const v = $("video-revisao"), base = $("info-take").textContent;
-    v.onloadedmetadata = () => { if (v.videoWidth) $("info-take").textContent = `${base} · ${v.videoWidth}×${v.videoHeight} · ${megas(take)} MB`; };
-    v.play().catch(() => {});
+    mostrarFormato(take);
   }
   function fecharRevisao() {
     $("video-revisao").pause(); $("video-revisao").removeAttribute("src"); $("video-revisao").load();
@@ -1341,12 +1445,12 @@
   };
   $("rev-repetir").onclick = () => { fecharRevisao(); gravarBloco(takeAtual.bloco); };
   $("rev-fechar").onclick = () => { fecharRevisao(); if (aposGravar) fecharGravacao(); };
-  $("rev-baixar").onclick = () => baixar([takeAtual]);
+  $("rev-baixar").onclick = () => baixar([verDeitado && takeAtual.deitado ? comoDeitada(takeAtual) : takeAtual]);
   $("rev-excluir").onclick = () => {
     const t = takeAtual;
     $("video-revisao").pause();
     if (!t.baixado && !confirm("Excluir esta tomada? Ela ainda não foi baixada.")) return;
-    URL.revokeObjectURL(t.url);
+    URL.revokeObjectURL(t.url); if (t.deitado) URL.revokeObjectURL(t.deitado.url);
     takes.splice(takes.indexOf(t), 1);
     apagarDoCelular(t.id);
     if (escolhidos[t.bloco] === t.id) { delete escolhidos[t.bloco]; salvarEscolhidos(); }
@@ -1358,7 +1462,13 @@
   // "video/mp4;codecs=avc1,mp4a" -> "video/mp4": o iPhone só oferece "Salvar Vídeo" com o tipo simples
   const tipoSimples = (t) => (t.blob.type || "").split(";")[0].trim() || (t.nome.endsWith(".mov") ? "video/quicktime" : "video/mp4");
   const arquivoDe = (t) => new File([t.blob], t.nome, { type: tipoSimples(t) });
-  function marcarBaixados(lista) { lista.forEach((t) => { t.baixado = true; atualizarNoCelular(t); }); desenharBlocos(); }
+  function marcarBaixados(lista) {
+    lista.forEach((t) => {
+      t.baixado = true;
+      if (t.original) { t.original.deitadoBaixado = true; atualizarNoCelular(t.original); } else atualizarNoCelular(t);
+    });
+    desenharBlocos();
+  }
   async function compartilhar(lista) {
     const arquivos = lista.map(arquivoDe);
     if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: arquivos })) {
@@ -1409,7 +1519,7 @@
       : "Toque no vídeo e escolha <b>Salvar Vídeo</b>.";
     for (const t of lista) {
       const b = document.createElement("button");
-      const rotulo = (blocos.length > 1 ? `Bloco ${t.bloco + 1} · ` : "") + `Tomada ${t.numero}`;
+      const rotulo = (blocos.length > 1 ? `Bloco ${t.bloco + 1} · ` : "") + `Tomada ${t.numero}` + (t.original ? " deitado" : "");
       const pronto = () => { b.textContent = "✓ " + rotulo + " salvo"; b.className = "feito"; };
       b.textContent = `Salvar ${rotulo} (${megas(t)} MB)`; b.className = "principal";
       if (t.baixado) pronto();
@@ -1442,9 +1552,12 @@
   $("btn-apagar-tudo").onclick = async () => {
     const faltam = takes.filter((t) => !t.baixado).length;
     if (!confirm(faltam ? `Apagar todos os vídeos? ${faltam} ${faltam === 1 ? "ainda não foi baixado" : "ainda não foram baixados"}.` : "Apagar todos os vídeos deste celular?")) return;
-    for (const t of takes.splice(0)) { URL.revokeObjectURL(t.url); await apagarDoCelular(t.id); }
+    for (const t of takes.splice(0)) { URL.revokeObjectURL(t.url); if (t.deitado) URL.revokeObjectURL(t.deitado.url); await apagarDoCelular(t.id); }
     for (const k of Object.keys(escolhidos)) delete escolhidos[k];
     salvarEscolhidos(); desenharBlocos();
+  };
+  $("btn-baixar-deitados").onclick = () => {
+    baixar(blocos.map((_, i) => escolhidaDo(i)).filter((t) => t && t.deitado).map(comoDeitada));
   };
   $("btn-baixar-todos").onclick = () => {
     const lista = blocos.map((_, i) => escolhidaDo(i)).filter(Boolean);
